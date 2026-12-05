@@ -16,6 +16,7 @@ You can't switch your own model, so recommend it in one line, at a natural break
 - For plan-then-build work, `/model opusplan` (Opus while planning, Sonnet while executing) is an option.
 - Say the exact command (`/model sonnet`) and when to switch back. Once per task; don't repeat it after a no; skip it if you're already on the right model, or for a one-off small edit (a switch restarts the prompt cache, so it only pays off over a longer stretch of work).
 - **Subagents**: pick the model per spawn with the Agent tool's `model` parameter, using the same tiers: `haiku` for file searches, page fetches, and log or diff summaries; `sonnet` for well-specified implementation or test runs; `opus` (or omit) for reviews, design, debugging, security, and anything whose result you'll trust without checking. Name the choice in one line when you spawn ("Explore on haiku: file search"). When in doubt, use Opus.
+- **Narrow agents**: prefer a narrow agent (`roles:*`, `roles:worker`, `roles:scout`) over `general-purpose`, which starts at ~50K tokens of context; use general-purpose only when the task needs MCP tools or skills. Give each agent a file to write its result to, and cap research at about 15 turns.
 
 ## Worktrees: suggest them for parallel or risky work
 In a git repo, suggest a worktree in one line, with the offer, when:

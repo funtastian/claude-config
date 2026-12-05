@@ -190,3 +190,31 @@ test('architect files stay under the deliberate 9432-char budget (base size)', (
   const total = files.reduce((n, f) => n + fs.readFileSync(f, 'utf8').length, 0);
   assert.ok(total < 9432, `combined ${total}`);
 });
+
+test('worker frontmatter', () => {
+  const fm = frontmatter(path.join(root, 'worker', 'agent.md'));
+  assert.strictEqual(fm.name, 'worker');
+  assert.strictEqual(fm.model, 'sonnet');
+  assert.strictEqual(fm.tools, 'Read, Grep, Glob, Bash, Edit, Write');
+  assert.strictEqual(fm.omitClaudeMd, 'true');
+});
+
+test('scout frontmatter', () => {
+  const fm = frontmatter(path.join(root, 'scout', 'agent.md'));
+  assert.strictEqual(fm.name, 'scout');
+  assert.strictEqual(fm.model, 'haiku');
+  assert.strictEqual(fm.tools, 'Read, Grep, Glob');
+  assert.strictEqual(fm.omitClaudeMd, 'true');
+});
+
+test('worker and scout are listed and under 3,000 chars', () => {
+  for (const n of ['worker', 'scout']) {
+    assert.ok(plugin.agents.includes(`./${n}/agent.md`), `${n} listed`);
+    assert.ok(fs.readFileSync(path.join(root, n, 'agent.md'), 'utf8').length < 3000, `${n} under 3,000 chars`);
+  }
+});
+
+test('SM skill forbids general-purpose stand-ins', () => {
+  const sm = fs.readFileSync(path.join(root, 'sm', 'skills', 'sm', 'SKILL.md'), 'utf8');
+  assert.match(sm, /never dispatch `general-purpose`/i);
+});
