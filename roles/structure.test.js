@@ -254,6 +254,10 @@ test('SM dispatches the PO for bootstrap, slice and triage', () => {
   assert.ok(sm.includes('roles:po'));
   for (const w of ['bootstrap', 'slice', 'triage']) assert.ok(sm.includes(`MODE: ${w}`), w);
   assert.ok(!sm.includes('repo bootstrap is not built yet'));
+  const step1 = sm.split('## 1. Load the issue')[1].split('\n## ')[0];
+  assert.ok(step1.includes('`epic`') && step1.includes('MODE: slice'), 'step 1 routes epic issues to slice');
+  const step1a = sm.split('## 1a.')[1].split('\n## ')[0];
+  assert.ok(/file it first as the parent[^\n]*`epic`[^\n]*MODE: slice/.test(step1a), 'step 1a files the epic before slicing');
 });
 
 test('third-party attribution for po sources', () => {

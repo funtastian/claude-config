@@ -39,4 +39,4 @@ Done when: <one testable sentence, usually "the steps above give the expected re
 The issue may wait for weeks while the code changes. Describe behavior and contracts (names of types, commands, outputs), not file paths or line numbers. Say what, not how. Every criterion must be independently testable. State what is out of scope so the implementer does not gold-plate.
 
 ## Rejected requests
-A request that is already built is closed with a pointer to where it lives. A request that is rejected gets a short polite reason in a comment, then is closed. The PO does not close issues without the SM or user asking: it reports the recommendation instead.
+The PO never closes an issue: it reports the recommendation instead. A request that is already built: recommend closing with a pointer to where it lives. A request that is rejected: comment a short polite reason, then recommend closing.

@@ -51,11 +51,11 @@ After every role dispatch (BA, Explorer, Architect, Dev, Tester, Reviewer, inclu
 ## 1a. A request in words
 - Search open issues for its 3–5 key words. If one clearly matches, say which and use it.
 - A bug report in words (not yet an issue): dispatch `roles:po` with `MODE: triage`, REPO and the report; it files one bug issue (or comments on a duplicate). Continue with the returned number.
-- A request clearly bigger than lane L, or an issue labelled `epic`: dispatch `roles:po` with `MODE: slice`, REPO and the number; then report the new issues and stop, they are picked up one by one.
+- A request clearly bigger than lane L: file it first as the parent (title, request in the user's words, label `epic`, no `ready`), then dispatch `roles:po` with `MODE: slice`, REPO and that number; report the new issues and stop, they are picked up one by one.
 - Otherwise file it: a short title, the request in the user's own words, a `Done when:` line if the request implies one, labels `bug` + `sev:<1-3>` for broken behavior or `story`/`chore` otherwise, plus `prio:2` and `ready`. Then continue with that number.
 
 ## 1. Load the issue
-`gh api repos/R/issues/<n>`. If closed, stop and say so.
+`gh api repos/R/issues/<n>`. If closed, stop and say so. Labelled `epic`: dispatch `roles:po` with `MODE: slice`, REPO and the number, report the new issues, and stop (this step, before picking a lane).
 
 ## 2. Pick the lane
 State it in one line with the reason; the user may override, so don't wait for a reply.
