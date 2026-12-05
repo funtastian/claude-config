@@ -18,6 +18,8 @@ Business side only: **no approach, no tasks, no file list.** The Dev (lane M) or
 - **AC1** Given <state>, when <action>, then <observable result>
 ## Assumptions
 - <decision the user did not make, with the default taken; or "none">
+## Knowledge candidates
+- <term or rule>: <one-line definition> (seen: <where>); omit the section if none
 ## Answers
 <question -> answer, one line each; omit if no round happened>
 ```

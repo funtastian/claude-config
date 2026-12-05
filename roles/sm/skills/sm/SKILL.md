@@ -125,7 +125,17 @@ BASE: <sha>
 Then `git -C <WT> status --short` must show only `work/<n>/review.md`. Revert anything else (`git -C <WT> checkout -- <path>`) and note it in status.md. Commit review.md: `review: #<n> round <k>`.
 - `VERDICT: changes-requested` and round 1: back to step 4, round 2.
 - `VERDICT: changes-requested` in round 2: park, comment the open findings.
-- `VERDICT: approve`: step 6.
+- `VERDICT: approve`: step 5b, then step 6.
+
+## 5b. Knowledge candidates (after `approve`, before the PR)
+Runs once per item, only after `VERDICT: approve` (never after `changes-requested`, never when parked; lane XS has no review, so it skips this).
+1. Collect the entries under `## Knowledge candidates` in plan.md, design.md, implement.md, test.md and review.md, in the order BA, Architect, Dev, Tester, Reviewer (lane S: only Dev and Reviewer exist).
+2. Remove duplicates (same term or rule name, ignoring case) and any term already in CONTEXT.md at the repo root (already in CONTEXT.md means its term has an entry). None left: no question, go to step 6.
+3. Take at most 5 (the first 5 in that order); the rest count as kept.
+4. Attended: ask one numbered question (exactly one) listing each candidate with its term or rule, definition and where it was seen, asking accept, keep or reject for each. A candidate not mentioned in the reply counts as kept; a plain "yes" keeps all.
+   - accept: the entry is appended to CONTEXT.md in the glossary format (`**Term**: definition`, optional `_Avoid_: a, b` line; a rule gets a short bold name and the rule as its definition). Create the file if missing. Commit on the item branch: `docs: add knowledge to CONTEXT.md (#<n>)`.
+   - keep: stays in its phase file only. reject: dropped. No accepted candidate: CONTEXT.md is not changed.
+5. Unattended: never ask, never park. All candidates (including the rest beyond 5) are kept; CONTEXT.md is not changed. Comment on the issue listing every candidate as kept, each with term or rule, definition and where it was seen.
 
 ## 6. Hand over for merge
 - If the item changed anything under `roles/`, bump the patch version in `roles/.claude-plugin/plugin.json` in the item branch before pushing.

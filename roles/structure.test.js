@@ -297,3 +297,56 @@ test('SM unattended runs dispatch every role in the foreground', () => {
   const section = sm.split('## Unattended runs')[1].split('\n## ')[0];
   assert.match(section, /run_in_background: false/);
 });
+
+// R9: knowledge candidates into CONTEXT.md
+function read(rel) {
+  return fs.readFileSync(path.join(root, rel), 'utf8').replace(/\r\n/g, '\n');
+}
+
+for (const role of ['ba', 'architect', 'dev', 'tester', 'reviewer']) {
+  test(`${role} writes ## Knowledge candidates without asking`, () => {
+    const t = read(`${role}/agent.md`) + (role === 'architect' ? read('architect/ref/design.md') : '');
+    assert.ok(t.includes('## Knowledge candidates'), 'section named');
+    assert.match(t, /term or rule/i);
+    assert.match(t, /one-line definition/i);
+    assert.match(t, /where (it was )?seen/i);
+    assert.match(t, /never ask|do not ask|without asking/i);
+  });
+}
+
+for (const role of ['explorer', 'po']) {
+  test(`${role} has no knowledge candidates section`, () => {
+    assert.ok(!read(`${role}/agent.md`).includes('Knowledge candidates'));
+  });
+}
+
+for (const role of ['ba', 'architect', 'explorer', 'tester', 'reviewer', 'dev']) {
+  test(`${role} reads CONTEXT.md if it exists`, () => {
+    assert.match(read(`${role}/agent.md`), /CONTEXT\.md[^\n]*(if (it exists|present)|if exists)|(if (it exists|present))[^\n]*CONTEXT\.md/i);
+  });
+}
+
+test('SM collects knowledge candidates once after approve, before the PR', () => {
+  const t = read('sm/skills/sm/SKILL.md');
+  const i = t.indexOf('## 6. Hand over for merge');
+  const sec = t.slice(t.indexOf('Knowledge candidates'), i);
+  assert.ok(t.includes('Knowledge candidates'));
+  assert.ok(t.indexOf('Knowledge candidates') < t.indexOf('Open the PR'), 'before opening PR');
+  for (const re of [/at most 5|up to 5|max(imum)? 5/i, /accept, keep or reject/i, /one numbered question/i,
+    /duplicate/i, /already in CONTEXT\.md/i, /BA, Architect, Dev, Tester, Reviewer/, /not mentioned/i,
+    /appended? to CONTEXT\.md/i, /commit/i, /unattended/i, /comment/i, /never park|not park|no park/i, /lane XS/i]) {
+    assert.match(sec, re, String(re));
+  }
+});
+
+test('SM knowledge step: no question after changes-requested, parked, or when no candidates remain; unattended lists all as kept', () => {
+  const t = read('sm/skills/sm/SKILL.md');
+  const sec = t.slice(t.indexOf('## 5b.'), t.indexOf('## 6. Hand over for merge'));
+  assert.ok(sec.length > 0, '5b exists');
+  assert.match(sec, /never after `changes-requested`, never when parked/);
+  assert.match(sec, /None left: no question, go to step 6/);
+  assert.match(sec, /Unattended: never ask, never park/);
+  assert.match(sec, /every candidate as kept/);
+  assert.match(sec, /No accepted candidate: CONTEXT\.md is not changed/);
+  assert.match(sec, /Create the file if missing/);
+});
