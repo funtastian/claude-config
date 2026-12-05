@@ -124,4 +124,24 @@ table('deny', [
   'echo x # rm -rf /',
 ]);
 
+// ---- Bash heredocs
+table('allow', [
+  `cat <<'EOF'${NL}$(rm -rf / 2>&1)${NL}EOF`,
+  `cat <<EOF${NL}never run rm -rf / on a server${NL}EOF`,
+  `cat <<-'EOF'${NL}\t\trm -rf /${NL}\tEOF`,
+  `cat <<'A' <<'B'${NL}rm -rf /${NL}A${NL}git reset --hard${NL}B`,
+  `cat <<<"rm -rf /"`,
+  'echo "x" 2>&1 | grep x',
+]);
+table('deny', [
+  `cat <<'EOF'${NL}rm -rf / ${NL} EOF`,
+  `cat <<'EOF' > x.sh${NL}rm -rf / ${NL}EOF${NL}sh x.sh`,
+  `cat <<EOF${NL}$(rm -rf / 2>&1)${NL}EOF`,
+  `cat <<EOF${NL}\`rm -rf / 2>&1\`${NL}EOF`,
+  `cat <<EOF${NL}EO\\${NL}F${NL}rm -rf /${NL}EOF`,
+  `cat <<EOF${NL}\${x:-rm -rf / }${NL}EOF`,
+  `cat <<'EOF'${NL}x${NL}EOF${NL}rm -rf /${NL}cat <<'EOF'${NL}y${NL}EOF`,
+  `cat <<'EOF' "a${NL}EOF${NL}rm -rf /${NL}"`,
+]);
+
 // END

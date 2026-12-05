@@ -117,8 +117,37 @@ function maskBash(cmd) {
       if (cmd[i] === '(') bail(); // <( and >(
       out.push(op);
       endWord();
+      if (op === '<<' || op === '<<-') heredocStart(op === '<<-');
       return op;
     };
+
+    // Read the delimiter word after << or <<- and queue the heredoc; its body is read at the next unquoted newline.
+    function heredocStart(strip) {
+      while (cmd[i] === ' ' || cmd[i] === '\t') { out.push(cmd[i]); i++; }
+      const s = i;
+      let delim = '';
+      let quoted = false;
+      for (; i < n; ) {
+        const ch = cmd[i];
+        if (ch === ' ' || ch === '\t' || ch === '\n' || ';&|<>()'.includes(ch)) break;
+        if (ch === '$' || ch === '`') bail();
+        if (ch === "'" || ch === '"') {
+          const e = cmd.indexOf(ch, i + 1);
+          if (e < 0) bail();
+          const inner = cmd.slice(i + 1, e);
+          if (/[$`\\]/.test(inner)) bail();
+          delim += inner; quoted = true; i = e + 1;
+        } else if (ch === '\\') {
+          if (i + 1 >= n) bail();
+          delim += cmd[i + 1]; quoted = true; i += 2;
+        } else { delim += ch; i++; }
+      }
+      if (i === s || delim === '') bail();
+      out.push(cmd.slice(s, i));
+      lvl.pending.push({ delim, quoted, strip });
+      word().lit = null;
+      endWord();
+    }
 
     for (;;) {
       if (i >= n) {
@@ -199,7 +228,29 @@ function maskBash(cmd) {
       }
     }
 
-    function heredocBodies(lvl) { bail(); }
+    // Read the bodies of the pending heredocs, starting at the first character of the line after the newline. Bodies are
+    // removed, the delimiter line stays. An unquoted body that could run code, or one that never ends, is unsupported.
+    function heredocBodies(lvl) {
+      for (const h of lvl.pending) {
+        for (;;) {
+          if (i >= n) bail();
+          let e = cmd.indexOf('\n', i);
+          const last = e < 0;
+          if (last) e = n;
+          const line = cmd.slice(i, e);
+          const next = last ? n : e + 1;
+          if ((h.strip ? line.replace(/^\t+/, '') : line) === h.delim) {
+            out.push(line);
+            if (!last) out.push('\n');
+            i = next;
+            break;
+          }
+          if (!h.quoted && (line.includes('$(') || line.includes('`') || line.includes('${') || line.includes('\\'))) bail();
+          i = next;
+        }
+      }
+      lvl.pending = [];
+    }
   }
 
   list(0);
