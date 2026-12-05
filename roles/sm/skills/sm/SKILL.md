@@ -36,6 +36,9 @@ You are unattended when the argument is `next unattended`, or the prompt came fr
   ```
 - Hitting the loop's max-iterations just stops it: items never reached keep their labels, and the user reads the run file (tell them its path) and deletes it.
 
+## Token log (lanes S, M, L)
+After every role dispatch (BA, Explorer, Architect, Dev, Tester, Reviewer, including re-dispatches), add a line to status.md's log: `- <date> <role> round <k> <tokens>K`. Take the count from the harness's task notification for that dispatch (`/usage` is not available to subagents). Compare it with that role's budget in the lane's table in `roles/README.md`; above it, end the line with `OVER BUDGET` and name the role in the step 9 report. Over budget only flags: never stop or redo a dispatch for it. Lane XS has no dispatches, so no log.
+
 ## 0. Preconditions
 - `gh api repos/R` must work (gives `default_branch`). Otherwise stop: repo bootstrap is not built yet (#8).
 - Labels: run `node <this skill's base directory>/scripts/labels.js R` once per run, before touching any label. It creates only the missing standard labels (type, sev, prio, status) and prints `<n> created`.
@@ -135,4 +138,4 @@ Collect the `## Out of scope` sections of explore.md and design.md (lane L), imp
 No asking: filing issues is pre-approved.
 
 ## 9. Report
-At most 5 lines to the user: lane, rounds, verdict, PR link, issues filed. Update status.md's log as you go; it is what survives compaction.
+At most 5 lines to the user: lane, rounds, verdict, PR link, issues filed, and any role marked OVER BUDGET. Update status.md's log as you go; it is what survives compaction.

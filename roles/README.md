@@ -1,0 +1,37 @@
+# roles plugin
+
+See the repo README for what the roles are and how to start the SM. This file holds the token budget.
+
+## Token budget per lane
+
+A budget is tokens per dispatch, rounded up to the next 10K. Dispatches per item are a minimum and a maximum, taken from the round and re-dispatch limits in the SM skill (the Dev count includes one re-dispatch after `blocked` questions). Lane XS has no dispatches, so no budget.
+
+Where the figures come from: the SM reads each dispatch's token count from the harness's task notification and writes it to status.md (role, round, tokens). `/usage` is not available to subagents. Only native plugin agents count as a role's cost; general-purpose stand-ins (65-95K, and lane L's BA 98K and Explorer 72K) are not a basis. Over-budget dispatches are only flagged (`OVER BUDGET` in the log and the SM's report), never stopped.
+
+Measured native figures: Dev 23-51K (one lane L Dev 96K), Reviewer 29-46K (one security-heavy review 94K), BA 23-40K, Tester 23K, Architect 143K (lane L), Explorer ~70K (stand-in, haiku, so not counted). Items: S #29, #30, #31; M #15, #9 (4 review rounds, from before the 2-round limit); L #18.
+
+### Lane S
+| Role | Budget | Dispatches | Basis |
+|---|---|---|---|
+| Dev | 60K | 1-3 | native 23-51K (#29, #30, #31, #15) |
+| Reviewer | 50K | 1-2 | native 29-46K (#29, #30, #31, #15, #9) |
+
+### Lane M
+| Role | Budget | Dispatches | Basis |
+|---|---|---|---|
+| BA | 40K | 1-2 | native 23-40K (#15) |
+| Dev | 60K | 1-3 | native 23-51K (#15) |
+| Tester | 30K | 1-2 | native 23K (#15) |
+| Reviewer | 50K | 1-2 | native 29-46K (#15, #9) |
+
+### Lane L
+| Role | Budget | Dispatches | Basis |
+|---|---|---|---|
+| BA | 40K | 1-3 (two question rounds, one revise) | estimate from lane M BA (40K) |
+| Explorer | 60K | 1-2 (second only if a revise changes scope) | estimate, no native figure yet |
+| Architect | 150K | 1-3 (handback, coverage re-dispatch) | native 143K (#18) |
+| Dev | 100K | 1-3 | native 96K (#18) |
+| Tester | 30K | 1-2 | estimate from lane M Tester (23K) |
+| Reviewer | 100K | 1-2 | native security-heavy review 94K; allows for security items, which go to lane L |
+
+Rerun check: the next item of each lane (S, M, L) after this table is merged must have every role dispatch logged and none over budget. If one is over, file a new issue (trim or re-budget) rather than reopening the budget item. Estimates are corrected by the first native figures.

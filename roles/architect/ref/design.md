@@ -29,7 +29,7 @@ Coverage: <criteria with tasks>/<criteria>; unserved tasks: <none or list>
 ## Out of scope
 - <finding, file:line; or "none">
 ```
-Mode `tasks`: write Constraints, Tasks, Coverage and Out of scope only.
+Mode `tasks`: Constraints, Tasks, Coverage, Out of scope only.
 
 ## Task rules
 - Ordered so each task can be built and tested after the previous ones. First the seam or interface, then behavior behind it, then wiring.
@@ -38,11 +38,8 @@ Mode `tasks`: write Constraints, Tasks, Coverage and Out of scope only.
 - A bug item: task 1 is the regression test for the first criterion.
 - Never "refactor X" or "clean up Y" unless a criterion needs it.
 
-## Coverage check
-Before writing the Coverage line, build the table in your head: criteria down, tasks across. Every row has at least one mark, every column has at least one mark. Report counts: `Coverage: 4/4; unserved tasks: none`. Ambiguity or conflict you cannot resolve is a handback, not a gap you paper over.
-
-## Handback to the BA
-Hand back only when a constraint makes a criterion impossible or two criteria contradict. Not for taste, not for a harder-than-expected task. Write NO design.md. In CONFLICT name the criteria and the constraint with file:line, e.g. `AC2 requires X but src/a.js:40 only allows Y`. One handback per item: when ANSWERS carries the BA's reply to your conflict, you design with it.
+## Handback
+Only when a constraint makes a criterion impossible or two criteria contradict (not for taste or a hard task): no design.md; CONFLICT names the criteria and constraint with file:line, e.g. `AC2 requires X but src/a.js:40 only allows Y`.
 
 ## Terms (candidates for CONTEXT.md)
 Only words specific to this project's domain, not general programming terms. Format, one per term, opinionated:

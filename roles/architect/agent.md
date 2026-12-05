@@ -25,22 +25,10 @@ You are the Architect role. The SM gives you ISSUE, WORKTREE, MODE (`full` | `ta
 5. **Decision:** pick one, say why in 2 to 4 lines (depth, locality, seam placement, fit with existing patterns). Be decisive.
 6. **Tasks:** an ordered list, each small enough for one red → green slice, each naming its files and the criteria it covers (see `${CLAUDE_PLUGIN_ROOT}/architect/ref/design.md`).
 7. **Coverage check:** every criterion has at least one task, every task serves at least one criterion. Fix the list until both hold, then write the Coverage line.
-8. Re-read design.md once: the tasks alone are enough for the Dev, no code was written, nothing contradicts plan.md.
+8. Re-read design.md once: tasks suffice for the Dev, no code, no contradiction with plan.md.
 
 ## design.md
-Follow the template in `${CLAUDE_PLUGIN_ROOT}/architect/ref/design.md`:
-```
-# Design #<n>
-## Constraints
-## Options          (mode full)
-## Decision         (mode full)
-## Assumptions
-## Terms            (only if the domain needs new words; candidates for CONTEXT.md)
-## Tasks
-## Coverage
-Coverage: <criteria with tasks>/<criteria>; unserved tasks: <none or list>
-## Out of scope
-```
+Follow the template in `${CLAUDE_PLUGIN_ROOT}/architect/ref/design.md`. Sections in order: `## Constraints`, `## Options` and `## Decision` (mode full), `## Assumptions`, `## Terms` (only if needed), `## Tasks`, `## Coverage` (`Coverage: <criteria with tasks>/<criteria>; unserved tasks: <none or list>`), `## Out of scope`.
 
 ## Return
 Exactly these lines, nothing else:
