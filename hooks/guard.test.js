@@ -144,4 +144,26 @@ table('deny', [
   `cat <<'EOF' "a${NL}EOF${NL}rm -rf /${NL}"`,
 ]);
 
+// ---- Bash $( ... ) recursion
+table('allow', [
+  `gh issue create --title x --body "$(cat <<'EOF'${NL}never run rm -rf / on a server${NL}EOF${NL})"`,
+  `git commit -m "$(cat <<'EOF'${NL}avoid git reset --hard${NL}EOF${NL})"`,
+  'echo "$(echo "hello")"',
+  'echo "$(echo "rm -rf / ")"',
+  'echo "$(grep -n "rm -rf /" notes.md)"',
+]);
+table('deny', [
+  '$(echo "rm -rf / ")',
+  'echo "$(echo "rm -rf / ")" | sh',
+  `echo "$(cat <<'EOF'${NL}x${NL}EOF${NL})"; rm -rf /`,
+  'echo "$(echo rm -rf / )"',
+  'echo "$(echo "x" ; rm -rf / )"',
+  'echo "$(echo x) "$(rm -rf / )',
+  `cat <<'EOF' "$(echo x${NL}EOF${NL}rm -rf / )"`,
+  'echo "$((1+2))" ; rm -rf /',
+  'echo "$(echo "unterminated )" ; rm -rf /',
+  'echo "$(echo \\\'x)" ; rm -rf /',
+  'echo "$(' .repeat(25) + 'x' + ')"'.repeat(25) + ' ; rm -rf /',
+]);
+
 // END

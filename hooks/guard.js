@@ -205,12 +205,19 @@ function maskBash(cmd) {
       if (c === '$') {
         const nx = cmd[i + 1];
         if (nx === "'" || nx === '{') bail();
-        if (nx === '(') bail(); // $( is added in a later step
+        if (nx === '(') { cur.lit = null; subst(lvl, depth); continue; }
         if (cur.val === '') cur.dollar = true;
         cur.lit = null; addVal(c); out.push(c); i++; continue;
       }
       if (c === '=') cur.lit = null; else addLit(c);
       addVal(c); out.push(c); i++;
+    }
+
+    // $( ... ): a nested list, scanned with fresh quoting, whose commands must all be text commands too.
+    function subst(lvl, depth) {
+      if (cmd[i + 2] === '(' || lvl.pending.length) bail(); // $(( ... )) and heredocs still pending
+      out.push('$('); i += 2;
+      list(depth + 1);
     }
 
     // Inside "...": a backslash skips the next character; $( ) would start a nested list; backtick and ${ are unsupported.
@@ -223,7 +230,8 @@ function maskBash(cmd) {
         if (c === '"') { out.push('"'); i++; return; }
         if (c === '\\') { i += 2; continue; }
         if (c === '`') bail();
-        if (c === '$' && (cmd[i + 1] === '{' || cmd[i + 1] === '(')) bail(); // $( is added in a later step
+        if (c === '$' && cmd[i + 1] === '{') bail();
+        if (c === '$' && cmd[i + 1] === '(') { subst(lvl, depth); continue; }
         i++;
       }
     }
