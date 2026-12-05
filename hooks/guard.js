@@ -42,8 +42,171 @@ function decide(text) {
   return null;
 }
 
-// Returns the command with mentions removed, or null = "judge the original text".
+// ---- Mention masking ------------------------------------------------------------------------------------------
+// A "text command" only prints, searches or records its arguments and never runs them. If EVERY command in the call is
+// one, the content of quoted arguments and heredoc bodies is only data and is removed before matching. In every other
+// case (any other command, anything unsupported or malformed, any error) the original text is judged, as before.
+// Safety property: the scanner's quote, comment and heredoc boundaries must never extend past the real shell's.
+
+const MAX_DEPTH = 20;
+const VAL_LEN = 12;
+
+// Is this segment (a list of words) a text command? A word is { lit, val, dollar }: lit = its text if it is fully
+// unquoted and literal (else null); val = approximate unquoted value of its first characters; dollar = starts with $.
+function isTextCommand(w, dialect) {
+  const ps = dialect === 'ps';
+  const lc = (x) => (x === null ? null : ps ? x.toLowerCase() : x);
+  const name = lc(w[0].lit);
+  if (name === null) return false;
+  const anyVal = (re) => w.some((x) => re.test(x.val));
+  switch (name) {
+    case 'echo': case 'cat': case 'grep': case 'findstr': return true;
+    case 'write-output': case 'write-host': case 'select-string': return ps;
+    case 'printf': return !ps && !anyVal(/^-v/) && !w.some((x) => x.dollar);
+    case 'rg': return !anyVal(/^--(pre|hostname)/i) && !w.some((x) => x.dollar);
+    case 'git': return w.length >= 2 && lc(w[1].lit) === 'commit';
+    case 'gh': return w.length >= 3 && ['issue', 'pr'].includes(lc(w[1].lit)) && ['create', 'edit', 'comment'].includes(lc(w[2].lit));
+    default: return false;
+  }
+}
+
+// Returns the command with mentions removed, or null = "judge the original text". May throw: callers treat that as null.
 function maskMentions(cmd, dialect) {
+  return dialect === 'ps' ? maskPowerShell(cmd) : maskBash(cmd);
+}
+
+function maskBash(cmd) {
+  const n = cmd.length;
+  const out = [];
+  let i = 0;
+  const bail = () => { throw new Error('unsupported'); };
+
+  // Scan one command list. depth 0 = top level (ends at end of input); depth > 0 = inside $( ... ) (ends at its ")").
+  function list(depth) {
+    if (depth > MAX_DEPTH) bail();
+    const lvl = { pending: [] };
+    let words = [];
+    let cur = null;
+    const word = () => cur || (cur = { lit: '', val: '', dollar: false });
+    const addVal = (s) => { if (cur.val.length < VAL_LEN) cur.val += s.slice(0, VAL_LEN - cur.val.length); };
+    const addLit = (s) => { if (cur.lit !== null) { cur.lit += s; if (cur.lit.length > 24) cur.lit = null; } };
+    const endWord = () => {
+      if (!cur) return;
+      words.push(cur);
+      cur = null;
+      // Fast exit: the first word already rules out a text command (git and gh need their next words).
+      if (words.length === 1 && words[0].lit !== 'git' && words[0].lit !== 'gh' && !isTextCommand(words, 'bash')) bail();
+    };
+    const endSeg = () => {
+      endWord();
+      if (words.length && !isTextCommand(words, 'bash')) bail();
+      words = [];
+    };
+    // A redirect operator is a word of its own, so a leading redirect makes the segment a non-text command.
+    const redirect = (c) => {
+      if (cur && cur.lit !== null && /^[0-9]+$/.test(cur.lit)) cur.lit = null; // fd prefix belongs to the operator
+      else { endWord(); word(); cur.lit = null; }
+      let op = c; i++;
+      const nx = cmd[i];
+      if (c === '>' && (nx === '>' || nx === '&' || nx === '|')) { op += nx; i++; }
+      else if (c === '<' && (nx === '&' || nx === '>')) { op += nx; i++; }
+      else if (c === '<' && nx === '<') {
+        op += nx; i++;
+        if (cmd[i] === '<') { op += '<'; i++; } else if (cmd[i] === '-') { op += '-'; i++; }
+      }
+      if (cmd[i] === '(') bail(); // <( and >(
+      out.push(op);
+      endWord();
+      return op;
+    };
+
+    for (;;) {
+      if (i >= n) {
+        if (depth > 0 || lvl.pending.length) bail();
+        endSeg();
+        return;
+      }
+      const c = cmd[i];
+      if (c === ' ' || c === '\t') { endWord(); out.push(c); i++; continue; }
+      if (c === '\n') {
+        endSeg(); out.push('\n'); i++;
+        if (lvl.pending.length) heredocBodies(lvl);
+        continue;
+      }
+      if (c === ';') { endSeg(); out.push(c); i++; continue; }
+      if (c === '&') {
+        if (cmd[i + 1] === '&') { endSeg(); out.push('&&'); i += 2; continue; }
+        if (cmd[i + 1] === '>') { // &> and &>>
+          endWord(); word().lit = null; out.push('&'); i++;
+          let op = '>'; i++; if (cmd[i] === '>') { op += '>'; i++; }
+          out.push(op); endWord(); continue;
+        }
+        endSeg(); out.push(c); i++; continue;
+      }
+      if (c === '|') {
+        endSeg();
+        const k = cmd[i + 1] === '|' || cmd[i + 1] === '&' ? 2 : 1;
+        out.push(cmd.slice(i, i + k)); i += k; continue;
+      }
+      if (c === '(') bail();
+      if (c === ')') {
+        if (depth === 0 || lvl.pending.length) bail();
+        endSeg(); out.push(')'); i++;
+        return;
+      }
+      if (c === '<' || c === '>') { redirect(c); continue; }
+      if (c === '#' && !cur) { // comment: kept in the residual, so it is judged like any text
+        let e = cmd.indexOf('\n', i); if (e < 0) e = n;
+        out.push(cmd.slice(i, e)); i = e; continue;
+      }
+      if (c === '`') bail();
+      word();
+      if (c === "'") {
+        const e = cmd.indexOf("'", i + 1);
+        if (e < 0) bail();
+        addVal(cmd.slice(i + 1, i + 1 + VAL_LEN)); cur.lit = null;
+        out.push("''"); i = e + 1; continue;
+      }
+      if (c === '"') { cur.lit = null; dq(lvl, depth); continue; }
+      if (c === '\\') {
+        cur.lit = null;
+        if (i + 1 < n) { addVal(cmd[i + 1]); out.push(c, cmd[i + 1]); i += 2; } else { out.push(c); i++; }
+        continue;
+      }
+      if (c === '$') {
+        const nx = cmd[i + 1];
+        if (nx === "'" || nx === '{') bail();
+        if (nx === '(') bail(); // $( is added in a later step
+        if (cur.val === '') cur.dollar = true;
+        cur.lit = null; addVal(c); out.push(c); i++; continue;
+      }
+      if (c === '=') cur.lit = null; else addLit(c);
+      addVal(c); out.push(c); i++;
+    }
+
+    // Inside "...": a backslash skips the next character; $( ) would start a nested list; backtick and ${ are unsupported.
+    function dq(lvl, depth) {
+      out.push('"'); i++;
+      addVal(cmd.slice(i, i + VAL_LEN).replace(/\\/g, ''));
+      for (;;) {
+        if (i >= n) bail();
+        const c = cmd[i];
+        if (c === '"') { out.push('"'); i++; return; }
+        if (c === '\\') { i += 2; continue; }
+        if (c === '`') bail();
+        if (c === '$' && (cmd[i + 1] === '{' || cmd[i + 1] === '(')) bail(); // $( is added in a later step
+        i++;
+      }
+    }
+
+    function heredocBodies(lvl) { bail(); }
+  }
+
+  list(0);
+  return out.join('');
+}
+
+function maskPowerShell(cmd) {
   return null;
 }
 

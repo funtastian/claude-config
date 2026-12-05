@@ -95,4 +95,33 @@ test('doctor.sh shape (no tool_name) asks with the force-push reason', () => {
   assert.strictEqual(o.permissionDecisionReason, 'Guard hook: Force push rewrites remote history (use --force-with-lease if you must).');
 });
 
+// ---- AC4 (Bash, quoted arguments of text commands)
+table('allow', [
+  'gh issue create --title x --body "never run rm -rf / on a server"',
+  'git commit -m "never git push --force to main"',
+  "printf '%s\\n' \"rm -rf /\"",
+  "echo ':(){ :|:& };:'",
+  'echo "git reset --hard"',
+  "echo '$(rm -rf / 2>&1)'",
+  'echo "rm -rf /" | grep rm',
+  'rg "Format-Volume" notes.md',
+]);
+
+// ---- fail closed: not a text-only call, or unsure syntax, keeps today's decision
+table('deny', [
+  'echo "rm -rf /"; ls',
+  'X=1 echo "rm -rf / "',
+  "printf -v x 'rm -rf / '",
+  'rg --pre sh "rm -rf / "',
+  '"echo" "rm -rf / "',
+  `echo x # '${NL}rm -rf /${NL}echo '`,
+  "echo $'a\\'' ; rm -rf / ; echo 'b''",
+  'echo "${x:-rm -rf / }"',
+  'echo \\"rm -rf / \\"',
+  'echo "x" > >(sh) "rm -rf / "',
+  'git -c core.editor=x commit -m "rm -rf / "',
+  'echo rm -rf /',
+  'echo x # rm -rf /',
+]);
+
 // END
