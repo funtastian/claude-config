@@ -144,3 +144,10 @@ No asking: filing issues is pre-approved.
 
 ## 9. Report
 At most 5 lines to the user: lane, rounds, verdict, PR link, issues filed, and any role marked OVER BUDGET. Update status.md's log as you go; it is what survives compaction.
+
+## 10. Release (after the user merges)
+Runs only when the user says the PR is merged (or `next` finds it merged) and the project has a deploy setup (deploy/release scripts, Makefile targets, CI deploy workflow, Docker/compose, ssh/rsync targets). No deploy setup: stop, nothing to do.
+- Update the main checkout's default branch, then dispatch `roles:release` with `MODE: prepare`, ISSUE, WORKTREE (the merged checkout). Log the dispatch like any other role.
+- `STATUS: none`: stop. `STATUS: prepared`: show the stages and release notes in at most 10 lines, link deploy.md.
+- For each stage in order, ask the user: "Run <stage>?". Only on an explicit yes for that stage dispatch `roles:release` with `MODE: run`, `STAGE: <name>`, `APPROVED=yes (user, <date>)`. Silence, "later" or a yes for another stage is not a yes. On `STATUS: gate-failed` report the failed check and stop; an override needs the user's stated reason, which you pass on.
+- Unattended: never dispatch `run`. Park the item: label `needs-you`, comment the path to the prepared deploy.md and which stages await the user's yes.
