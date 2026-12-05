@@ -72,3 +72,12 @@ test('setup survives a failed download and still installs the rest', { skip: !ba
   for (const f of ['CLAUDE.md', 'hooks/guard.js', 'hooks/session-context.js', 'hooks/prompt-check.js', 'settings.json'])
     assert.ok(fs.existsSync(path.join(home, '.claude', f)), f);
 });
+
+test('setup installs the status line script when downloads succeed', { skip: !bash }, () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'home-'));
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'bin-'));
+  fs.writeFileSync(path.join(bin, 'curl'), '#!/usr/bin/env bash\nout=""\nwhile [ $# -gt 0 ]; do [ "$1" = -o ] && { out="$2"; shift; }; shift; done\necho ok > "$out"\n', { mode: 0o755 });
+  const r = spawnSync('bash', [path.join(__dirname, '..', 'cloud', 'setup.sh')], { encoding: 'utf8', env: { ...process.env, HOME: home, PATH: bin + path.delimiter + process.env.PATH } });
+  assert.strictEqual(r.status, 0);
+  assert.ok(fs.existsSync(path.join(home, '.claude', 'statusline.js')));
+});
