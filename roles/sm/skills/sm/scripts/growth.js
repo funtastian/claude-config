@@ -14,10 +14,12 @@ function promptText(entry) {
 }
 
 // A genuine item start: a real user prompt (typed command or ralph-loop stop-hook feedback).
-// isMeta notes, compaction summaries and task-notifications also mention /roles:sm but are not starts.
+// Ralph-loop re-feeds are stored as isMeta entries "Stop hook feedback:\n\n<prompt>" and count as starts.
+// Other isMeta notes, compaction summaries and task-notifications also mention /roles:sm but are not starts.
 function isItemStart(e) {
-  if (e.type !== 'user' || e.isMeta || e.isCompactSummary) return false;
+  if (e.type !== 'user' || e.isCompactSummary) return false;
   const t = promptText(e).trimStart();
+  if (e.isMeta) return t.startsWith('Stop hook feedback:') && t.includes('/roles:sm');
   if (t.startsWith('<task-notification>')) return false;
   // Real typed command: "<command-message>roles:sm</command-message>\n<command-name>/roles:sm</command-name>\n<command-args>..."
   if (t.includes('<command-name>/roles:sm</command-name>')) return true;

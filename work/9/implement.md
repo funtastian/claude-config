@@ -25,3 +25,8 @@ none (plugin version not bumped, as instructed)
 - [Important] promise hidden by delete after it → fixed: SKILL.md reads and deletes the run file first, then prints summary + promise as the last text, no tool call after.
 - Minor "older than 24 h" → fixed ("last modified more than 24 h ago"). BA `MODE: revise` unattended outcome → unchanged (unreachable today).
 - Verification: `node --test roles` → 52 pass, 0 fail
+
+## Review round 4
+- [Important] ralph-loop re-feeds missed (real shape is `isMeta: true`, `Stop hook feedback:\n\n<prompt>`) → fixed: isMeta entries are accepted only if text starts with `Stop hook feedback:` and contains `/roles:sm`; other isMeta entries stay excluded. Comment updated. Fixture changed to the real shape (red: 51 pass, 1 fail; green after fix). Shape verified read-only against 3 real transcripts under ~/.claude/projects (isMeta true, content `Stop hook feedback:\n\n...`).
+- Real run: `node growth.js <real transcript with /roles:sm>` → `item 1: 50895` then `need at least 2 items for a growth verdict` (another transcript: `item 1: 51278`; a third reported `no /roles:sm item starts found`, its match was in a subagent/tool text, not a prompt). No real transcript with a multi-item ralph run was available.
+- Verification: `node --test roles` → 52 pass, 0 fail

@@ -49,7 +49,7 @@ test('isMeta, task-notification and compaction-summary entries are not item star
 
 test('a ralph pass counts once: stop-hook feedback then meta re-invocation', () => {
   const lines = [
-    user('Stop hook feedback:\n/roles:sm next unattended'), asst(50),
+    raw({ type: 'user', isMeta: true, message: { content: 'Stop hook feedback:\n\n/roles:sm next unattended' } }), asst(50),
     raw({ type: 'user', isMeta: true, message: { content: '(Re-invocation of /roles:sm next unattended)' } }), asst(60),
     user('<command-message>roles:sm</command-message>\n<command-name>/roles:sm</command-name>\n<command-args>next</command-args>'), asst(70),
   ];
