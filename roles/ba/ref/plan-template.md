@@ -12,6 +12,8 @@ Business side only: **no approach, no tasks, no file list.** The Dev (lane M) or
 - <behavior that is in>
 ## Out of scope
 - <what this deliberately does not do>
+## Findings
+- <side finding noticed on the way, with why it matters; omit the section if none>
 ## User stories
 1. As <actor>, I want <capability>, so that <benefit>
 ## Acceptance criteria
@@ -37,7 +39,7 @@ Replace Goal and User stories with:
 The first criterion is the regression criterion: the Given/When/Then that fails today and passes once fixed.
 
 ## Mode discovery
-No criteria yet. Write `## Options`: each option with its trade-offs, then `Recommended: <option>, because <reason>`. Write `CRITERIA: 0`. The SM stops for the user's decision.
+No criteria yet. Write `## Options`: each option with its trade-offs, then `Recommended: <option>, because <reason>`. Return `CRITERIA: 0`. The SM stops for the user's decision.
 
 ## Criteria rules
 - Each criterion is pass/fail: one observer could check it with a command, a click or a test and get a yes or no. No "fast", "easy", "robust", "properly" without a number or example.
