@@ -40,12 +40,20 @@ State it in one line with the reason; the user may override, so don't wait for a
 - **XS**: one obvious edit (typo, config value, one line). You do it yourself, then step 7 without a Reviewer.
 - **S**: clear expected behavior, small surface (about 3 files or fewer), no data model or API change, no open business question. Dev → Reviewer.
   Never S: security-sensitive logic (guards, auth, permissions, parsing untrusted input), or a change that must keep every existing behavior of a large rule set. Those need a design first (lane L).
-- **M / L**: anything bigger or unclear. Until the BA (#5) and Architect (#7) roles exist, use the **bridge**:
-  1. Do step 3 (setup) first, then read just enough code to plan.
-  2. Open questions: ask the user one round, numbered, each with your recommended answer. Wait for the answers.
-  3. Write `work/<n>/plan.md`: goal; acceptance criteria as pass/fail `Given / When / Then`; approach with the key decision and its trade-off; ordered tasks with the files they touch. Commit it.
-  4. Checkpoint: show the user the criteria and tasks in at most 10 lines and wait for their yes. Unattended runs (no user to ask): label `needs-you`, comment the plan summary, stop.
-  5. Then Dev → Reviewer exactly as in lane S (steps 4–6).
+- **M / L**: anything bigger or unclear. Do step 3 (setup) first, then step 2b (BA). Lane M: BA → checkpoint → Dev → Reviewer (steps 4–6; the Tester joins in #6). Lane L keeps the bridge until the Architect exists (#7): after the BA's plan.md, you add the approach (key decision and its trade-off) and ordered tasks with the files they touch to plan.md, commit it, then checkpoint → Dev → Reviewer.
+
+## 2b. BA (lanes M and L)
+Spawn `roles:ba` with:
+```
+ISSUE: #<n> (spec: <WT>/work/<n>/issue.md)
+WORKTREE: <WT>
+MODE: <story|bug|discovery>   (bug for broken behavior, discovery when the issue asks for options, else story)
+ANSWERS: <user answers, else none>
+```
+Then verify `git -C <WT> status --short` shows only `work/<n>/plan.md` (revert anything else, note it in status.md) and commit it: `plan: #<n>`.
+- `STATUS: questions`: at most two dispatches in total. Ask the user the questions in one round, numbered, each with its recommended answer (their "yes" accepts it), then dispatch once more with ANSWERS. Never a third round: open points are assumptions in plan.md. Unattended runs: label `needs-you`, comment the questions, stop.
+- `MODE: discovery`: show the options and the recommendation, then stop for the user's decision.
+- `STATUS: done`: checkpoint. Show the user the criteria (at most 10 lines) and wait for their yes. Unattended runs: label `needs-you`, comment the criteria, stop.
 
 ## 3. Set up the item
 - `git fetch origin`. Branch `<n>-<short-slug>`. Worktree `.claude/worktrees/<branch>`, created from `origin/<default>`. If the branch already exists, reuse it (resume).
