@@ -264,3 +264,30 @@ test('third-party attribution for po sources', () => {
   const tp = fs.readFileSync(path.join(root, 'THIRD_PARTY.md'), 'utf8');
   for (const w of ['to-tickets', 'triage', 'po/ref/slice.md', 'po/ref/triage.md']) assert.ok(tp.includes(w), w);
 });
+
+test('plugin lists the release agent; frontmatter and return block', () => {
+  assert.ok(plugin.agents.includes('./release/agent.md'));
+  const file = path.join(root, 'release', 'agent.md');
+  const fm = frontmatter(file);
+  assert.strictEqual(fm.name, 'release');
+  assert.strictEqual(fm.model, 'sonnet');
+  assert.strictEqual(fm.effort, 'medium');
+  assert.strictEqual(fm.tools, 'Read, Grep, Glob, Bash, Write');
+  assert.strictEqual(fm.omitClaudeMd, 'true');
+  const text = fs.readFileSync(file, 'utf8');
+  for (const w of ['`prepare`', '`run`', 'STAGE', 'APPROVED=yes', 'STATUS: prepared | none | deployed | gate-failed', 'STAGES:', 'NOTES:', 'NEXT:', 'never run a deploy command', 'exactly one stage', 'release-gates.md', 'Added', 'Changed', 'Fixed']) {
+    assert.ok(text.includes(w), w);
+  }
+});
+
+test('release gates define cumulative stages, never-weaker and override rules', () => {
+  const t = fs.readFileSync(path.join(root, 'release', 'ref', 'release-gates.md'), 'utf8');
+  for (const w of ['dev', 'staging', 'prod', 'never weaker', 'override', 'stated reason', 'rollback', 'clean tree']) assert.ok(t.includes(w), w);
+});
+
+test('SM dispatches release prepare after merge and gates run on a yes', () => {
+  const sm = fs.readFileSync(path.join(root, 'sm', 'skills', 'sm', 'SKILL.md'), 'utf8');
+  const step = sm.split('## 10. Release')[1];
+  assert.ok(step, 'step 10 exists');
+  for (const w of ['roles:release', 'MODE: prepare', 'MODE: run', 'APPROVED=yes', 'deploy setup', 'explicit yes', 'needs-you', 'never']) assert.ok(step.includes(w), w);
+});

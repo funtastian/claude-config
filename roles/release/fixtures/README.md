@@ -1,0 +1,1 @@
+Fixture for #11 AC5: copy `deploy-project/` into a scratch git repo, run Release `prepare` (expect deploy.md and release notes, and no `markers/` directory), then `run STAGE=dev APPROVED=yes (...)` (expect only `markers/dev.marker`).
