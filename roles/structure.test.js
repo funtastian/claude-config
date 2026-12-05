@@ -121,3 +121,10 @@ test('third-party attribution for architect sources', () => {
     assert.ok(fs.readFileSync(path.join(root, 'architect', 'ref', f), 'utf8').split('\n')[0].startsWith('<!--'), f);
   }
 });
+
+test('handback round trip: BA revise mode and SM wiring', () => {
+  const ba = fs.readFileSync(path.join(root, 'ba', 'agent.md'), 'utf8');
+  const sm = fs.readFileSync(path.join(root, 'sm', 'skills', 'sm', 'SKILL.md'), 'utf8');
+  for (const w of ['MODE `revise`', '## Revisions', 'CONFLICT']) assert.ok(ba.includes(w), `ba: ${w}`);
+  for (const w of ['MODE: revise', 'CONFLICT:']) assert.ok(sm.includes(w), `sm: ${w}`);
+});
