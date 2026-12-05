@@ -75,7 +75,7 @@ WORKTREE: <WT>
 MODE: <story|bug|discovery>   (bug for broken behavior, discovery when the issue asks for options, else story)
 ANSWERS: <user answers, else none>
 ```
-Then verify `git -C <WT> status --short` shows only `work/<n>/plan.md` (revert anything else, note it in status.md) and commit it: `plan: #<n>`.
+Then verify the worktree is clean of stray changes: after `STATUS: questions` there must be no changes at all (no plan.md); after `STATUS: done`, `git -C <WT> status --short` shows only `work/<n>/plan.md` (revert anything else, note it in status.md) and you commit it: `plan: #<n>`.
 - `STATUS: questions`: at most two dispatches in total (`MODE: revise` does not count). Ask the user the questions in one round, numbered, each with its recommended answer (their "yes" accepts it), then dispatch once more with ANSWERS. Never a third round: open points are assumptions in plan.md. Unattended: park, comment the numbered questions each with its recommended answer.
 - `MODE: discovery`: show the options and the recommendation, then stop for the user's decision. Unattended: park, comment the options and the recommendation.
 - `STATUS: done`: checkpoint. Show the user the criteria (at most 10 lines) and wait for their yes. Unattended: park, comment the criteria (so lanes M and L always park here).
@@ -150,7 +150,7 @@ Runs once per item, only after `VERDICT: approve` (never after `changes-requeste
 Same setup (step 3), make the edit, run the project's relevant check, commit, then step 6 with `Lane XS, no review` in the PR body.
 
 ## 8. File findings
-Collect the `## Out of scope` sections of explore.md and design.md (lane L), implement.md, test.md (if present) and review.md. For each finding:
+Collect the `## Out of scope` sections of plan.md (lanes M and L), explore.md and design.md (lane L), implement.md, test.md (if present) and review.md. For each finding:
 - Search open issues for 3–5 key words of the finding. If a match exists, comment `Seen again while working on #<n>: <one line>` on it instead.
 - Else create an issue with a clear title, the finding, `Found while working on #<n>.`, and labels: `bug` + `sev:<1-3>` for defects, otherwise `chore`; plus `prio:3` and `ready`.
 No asking: filing issues is pre-approved.
