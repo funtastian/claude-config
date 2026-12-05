@@ -25,7 +25,7 @@ Write bodies to a file in `work/<n>/` first, not inline.
 ## 0. Preconditions
 - `gh api repos/R` must work (gives `default_branch`). Otherwise stop: repo bootstrap is not built yet (#8).
 - Labels: run `node <this skill's base directory>/scripts/labels.js R` once per run, before touching any label. It creates only the missing standard labels (type, sev, prio, status) and prints `<n> created`.
-- Argument: an issue number, a request in words (step 1a), or `next`. For `next`, run `node <this skill's base directory>/scripts/next.js R` and read only its one output line. `BACKLOG EMPTY`: report that and stop. Otherwise continue with the printed `#<n>`. It skips `blocked`, `needs-you`, `in-progress` and issues blocked by open issues.
+- Argument: an issue number, a request in words (step 1a), or `next`. For `next`, run `node <this skill's base directory>/scripts/next.js R` and read only its one output line. `BACKLOG EMPTY`: report that and stop. Otherwise continue with the printed `#<n>`. It skips `blocked`, `needs-you`, `in-progress`, `epic` (trackers, not work items) and issues blocked by open issues.
 - Housekeeping: for each folder in `.claude/worktrees/`, if its branch's PR is merged or closed, run `git worktree remove` on it and delete the local branch.
 
 ## 1a. A request in words

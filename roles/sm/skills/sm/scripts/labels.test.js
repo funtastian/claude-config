@@ -5,7 +5,7 @@ const { STANDARD, missingLabels, run } = require('./labels.js');
 const names = STANDARD.map((l) => l.name);
 
 test('the standard set covers type, sev, prio and status labels', () => {
-  for (const n of ['story', 'bug', 'chore', 'sev:1', 'sev:2', 'sev:3', 'prio:1', 'prio:2', 'prio:3', 'ready', 'in-progress', 'blocked', 'needs-you']) {
+  for (const n of ['story', 'bug', 'chore', 'sev:1', 'sev:2', 'sev:3', 'prio:1', 'prio:2', 'prio:3', 'ready', 'in-progress', 'blocked', 'needs-you', 'epic']) {
     assert.ok(names.includes(n), n);
   }
 });

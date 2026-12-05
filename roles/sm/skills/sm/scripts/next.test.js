@@ -43,7 +43,7 @@ test('non-bugs are ordered by priority then age', () => {
   assert.strictEqual(picked.number, 2);
 });
 
-for (const label of ['blocked', 'needs-you', 'in-progress']) {
+for (const label of ['blocked', 'needs-you', 'in-progress', 'epic']) {
   test(`issues labeled ${label} are skipped`, () => {
     const picked = pickNext([issue(1, ['bug', 'sev:1', label]), issue(2, ['story'])]);
     assert.strictEqual(picked.number, 2);

@@ -3,7 +3,7 @@
 // Prints the next issue to work on, or exactly "BACKLOG EMPTY". GitHub access: gh api (REST) only.
 const { execFileSync } = require('node:child_process');
 
-const SKIP = ['blocked', 'needs-you', 'in-progress'];
+const SKIP = ['blocked', 'needs-you', 'in-progress', 'epic'];
 const TYPES = ['bug', 'story', 'chore'];
 
 const names = (issue) => issue.labels.map((l) => (typeof l === 'string' ? l : l.name));
