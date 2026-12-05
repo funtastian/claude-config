@@ -17,6 +17,7 @@ const STANDARD = [
   { name: 'in-progress', color: 'fbca04', description: 'A role is working on it' },
   { name: 'blocked', color: '000000', description: 'Cannot proceed' },
   { name: 'needs-you', color: 'ff7619', description: 'Waiting for the user' },
+  { name: 'epic', color: 'ededed', description: 'Tracker, not a work item' },
 ];
 
 function missingLabels(existing) {
