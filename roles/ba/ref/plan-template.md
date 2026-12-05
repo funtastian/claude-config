@@ -1,0 +1,45 @@
+<!-- Adapted from mattpocock/skills (engineering/to-spec), MIT, (c) 2026 Matt Pocock. See roles/THIRD_PARTY.md. -->
+# plan.md: template and criteria rules
+
+Business side only: **no approach, no tasks, no file list.** The Dev (lane M) or Architect (lane L) owns the how. Use the project's own vocabulary (CONTEXT.md, existing names); no file paths or code snippets.
+
+## Template (mode story)
+```
+# Plan #<n>: <title>
+## Goal
+<the problem from the user's view and the outcome, 2-4 lines>
+## Scope
+- <behavior that is in>
+## Out of scope
+- <what this deliberately does not do>
+## User stories
+1. As <actor>, I want <capability>, so that <benefit>
+## Acceptance criteria
+- **AC1** Given <state>, when <action>, then <observable result>
+## Assumptions
+- <decision the user did not make, with the default taken; or "none">
+## Answers
+<question -> answer, one line each; omit if no round happened>
+```
+
+## Mode bug
+Replace Goal and User stories with:
+```
+## Reproduction
+1. <step>
+## Expected
+<what should happen>
+## Actual
+<what happens>
+```
+The first criterion is the regression criterion: the Given/When/Then that fails today and passes once fixed.
+
+## Mode discovery
+No criteria yet. Write `## Options`: each option with its trade-offs, then `Recommended: <option>, because <reason>`. Write `CRITERIA: 0`. The SM stops for the user's decision.
+
+## Criteria rules
+- Each criterion is pass/fail: one observer could check it with a command, a click or a test and get a yes or no. No "fast", "easy", "robust", "properly" without a number or example.
+- One behavior per criterion; observable results only (what the user or caller sees), never internals.
+- Cover the main path, plus the error or empty case where the issue implies one. Every item under Scope maps to at least one criterion, every criterion to a Scope item.
+- Number them AC1..ACn, at most 10; if more are needed the issue is too big, say so under Assumptions and suggest a split.
+- If the issue itself already lists "Done when", turn it into criteria; do not invent extra scope.
