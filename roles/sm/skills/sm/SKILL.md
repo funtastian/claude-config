@@ -84,6 +84,7 @@ Then `git -C <WT> status --short` must show only `work/<n>/review.md`. Revert an
 - `VERDICT: approve`: step 6.
 
 ## 6. Hand over for merge
+- If the item changed anything under `roles/`, bump the patch version in `roles/.claude-plugin/plugin.json` in the item branch before pushing.
 - `git -C <WT> push -u origin <branch>`. Never push to the default branch, never force.
 - Open the PR (REST, see top), title = issue title. Body: a 3-line summary from implement.md, the verdict line from review.md, links to both files, `Closes #<n>`. Write the body with your commit-pr-writer conventions if available.
 - Labels: remove `in-progress`, add `needs-you` (waiting for merge). Comment the PR link on the issue.
