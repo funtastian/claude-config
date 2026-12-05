@@ -1,0 +1,225 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const path = require('path');
+const { spawnSync } = require('child_process');
+
+const GUARD = process.env.GUARD_SCRIPT || path.join(__dirname, 'guard.js');
+const send = (input) => spawnSync(process.execPath, [GUARD], { input, encoding: 'utf8' });
+const run = (command, toolName = 'Bash') => send(JSON.stringify({ tool_name: toolName, tool_input: { command } }));
+const decisionOf = (r) => {
+  if (r.status === 0 && r.stdout === '') return 'allow';
+  return JSON.parse(r.stdout).hookSpecificOutput.permissionDecision;
+};
+const table = (expected, commands, toolName = 'Bash') => {
+  for (const c of commands) test(`${toolName} ${expected}: ${JSON.stringify(c).slice(0, 90)}`, () => assert.strictEqual(decisionOf(run(c, toolName)), expected));
+};
+const NL = '\n';
+
+// ---- AC1: mentions are allowed, the bare delete is denied
+table('allow', [
+  `cat > notes.md <<'EOF'${NL}never run rm -rf / on a server${NL}EOF`,
+  'echo "never run rm -rf / on a server"',
+  'grep -n "rm -rf /" notes.md',
+]);
+table('deny', ['rm -rf /']);
+
+// ---- AC2: real dangerous commands keep deny
+table('deny', [
+  'rm -rf /', 'rm -rf "/"', "rm -rf '~'", 'rm -rf "$HOME"', 'rm -rf .', 'rd /s /q C:\\', 'format C:', 'diskpart',
+  'mkfs.ext4 /dev/sda1', 'dd if=/dev/zero of=/dev/sda', ':(){ :|:& };:',
+  'ls; rm -rf /', 'ls && rm -rf /', 'false || rm -rf /', 'ls | rm -rf /', `ls${NL}rm -rf /`,
+  'if true; then rm -rf /; fi', '{ rm -rf /; }',
+  'sudo rm -rf /', 'doas rm -rf /', 'timeout 5 rm -rf /', 'nice -n 10 rm -rf /', 'nohup rm -rf / &', 'env rm -rf /',
+  '/usr/bin/env rm -rf /', 'command rm -rf /', 'exec rm -rf /', 'time rm -rf /', 'VAR=1 rm -rf /', '/bin/rm -rf /',
+  '\\rm -rf /', 'busybox rm -rf /', 'wsl rm -rf /', 'echo x | xargs rm -rf /', 'find . -exec rm -rf / \\;', 'cmd /c rd /s /q C:\\',
+]);
+table('deny', [
+  'Remove-Item -Recurse -Force C:\\', 'Remove-Item -Recurse -Force "C:\\"', 'Format-Volume -DriveLetter D', 'Clear-Disk -Number 1',
+  'Initialize-Disk 1', '$v = Format-Volume -DriveLetter D', 'Invoke-Command { Clear-Disk -Number 1 }',
+  '& { Remove-Item -Recurse -Force C:\\ }', 'Get-Date; Clear-Disk -Number 1',
+], 'PowerShell');
+
+// ---- AC3: text that is or may be executed keeps deny
+table('deny', [
+  'sh -c "rm -rf /"', "bash -c 'rm -rf /'", 'zsh -c "rm -rf /"', 'su -c "rm -rf /" root', 'eval "rm -rf /"', 'ssh host "rm -rf /"',
+  'timeout 5 bash -c "rm -rf /"', 'nice sh -c "rm -rf /"', 'wsl bash -c "rm -rf /"', "doas sh -c 'rm -rf /'", 'sudo bash -c "rm -rf /"',
+  '/usr/bin/env bash -c "rm -rf /"', 'find . -exec sh -c "rm -rf /" \\;', 'echo x | xargs sh -c "rm -rf /"',
+  'mytool "rm -rf /"',
+  'echo "rm -rf /" | sh', "printf 'rm -rf /' | bash", `bash <<'EOF'${NL}rm -rf /${NL}EOF`, `cat <<'EOF' | sh${NL}rm -rf /${NL}EOF`,
+  'echo "$(rm -rf / 2>&1)"', 'echo "`rm -rf / 2>&1`"', `cat <<EOF${NL}$(rm -rf / 2>&1)${NL}EOF`,
+  'gh issue create --title x --body "$(rm -rf / 2>&1)"',
+]);
+table('deny', [
+  'pwsh -c "Remove-Item -Recurse -Force C:\\"', 'powershell -Command "Format-Volume -DriveLetter D"', 'iex "Clear-Disk -Number 1"',
+  "Invoke-Expression 'Remove-Item -Recurse -Force C:\\'", 'Write-Output "$(Format-Volume -DriveLetter D)"',
+  `Write-Output @"${NL}$(Clear-Disk -Number 1)${NL}"@`,
+], 'PowerShell');
+
+// ---- AC6 (baseline part): quoting that could hide a command, malformed input
+table('deny', [
+  'echo "a" ; rm -rf /', `echo "it's" && rm -rf /`, `echo 'say "hi"' && rm -rf /`, 'echo "say \\"hi\\"" && rm -rf /', 'echo "a\\\\" && rm -rf /',
+  `cat <<'EOF'${NL}notes${NL}EOF${NL}rm -rf /`, `cat <<'EOF' && rm -rf /${NL}notes${NL}EOF`,
+  'echo "abc && rm -rf /', `cat <<'EOF'${NL}rm -rf /`,
+]);
+table('deny', [
+  'echo "C:\\" ; rm -rf /', 'echo "a`"b" ; Remove-Item -Recurse -Force C:\\', "echo 'it''s' ; Remove-Item -Recurse -Force C:\\",
+], 'PowerShell');
+
+// ---- AC5: ask rules, and deny beats ask
+table('ask', [
+  'git push --force', 'git push -f origin feature', 'git push origin main', 'git push origin master', 'git reset --hard', 'git clean -fd',
+  'git branch -D old', 'git checkout .', 'git restore .', 'git checkout -- .', 'npm test && git push --force', 'timeout 60 git push --force',
+  'sh -c "git reset --hard"', 'git commit -m "x" && git push origin main',
+]);
+table('deny', ['git push --force && rm -rf /']);
+
+// ---- AC7: allowed today stays allowed; silent contract
+table('allow', [
+  'rm -rf ./build', 'rm -rf node_modules', 'git push --force-with-lease', 'git push origin feature', 'git branch -d old', 'git checkout main',
+  'cat diskpart.txt', 'echo see format C: for details', 'ls -la',
+]);
+table('allow', ['Get-Help diskpart'], 'PowerShell');
+test('empty command gives no stdout and exit 0', () => { const r = run(''); assert.strictEqual(r.stdout, ''); assert.strictEqual(r.status, 0); });
+test('invalid JSON gives no stdout and exit 0', () => { const r = send('{not json'); assert.strictEqual(r.stdout, ''); assert.strictEqual(r.status, 0); });
+test('missing tool_input.command gives no stdout and exit 0', () => { const r = send('{"tool_name":"Bash","tool_input":{}}'); assert.strictEqual(r.stdout, ''); assert.strictEqual(r.status, 0); });
+
+// ---- exact reason texts and the doctor.sh shape
+test('deny reason text for rm -rf / is unchanged', () => {
+  assert.strictEqual(JSON.parse(run('rm -rf /').stdout).hookSpecificOutput.permissionDecisionReason,
+    'Blocked by guard hook: Recursive force delete of a root, home or wildcard path. If you really mean it, run it yourself.');
+});
+test('doctor.sh shape (no tool_name) asks with the force-push reason', () => {
+  const r = send('{"tool_input":{"command":"git push --force"}}');
+  const o = JSON.parse(r.stdout).hookSpecificOutput;
+  assert.strictEqual(o.permissionDecision, 'ask');
+  assert.strictEqual(o.permissionDecisionReason, 'Guard hook: Force push rewrites remote history (use --force-with-lease if you must).');
+});
+
+// ---- AC4 (Bash, quoted arguments of text commands)
+table('allow', [
+  'gh issue create --title x --body "never run rm -rf / on a server"',
+  'git commit -m "never git push --force to main"',
+  "printf '%s\\n' \"rm -rf /\"",
+  "echo ':(){ :|:& };:'",
+  'echo "git reset --hard"',
+  "echo '$(rm -rf / 2>&1)'",
+  'echo "rm -rf /" | grep rm',
+  'rg "Format-Volume" notes.md',
+]);
+
+// ---- fail closed: not a text-only call, or unsure syntax, keeps today's decision
+table('deny', [
+  'echo "rm -rf /"; ls',
+  'X=1 echo "rm -rf / "',
+  "printf -v x 'rm -rf / '",
+  'rg --pre sh "rm -rf / "',
+  '"echo" "rm -rf / "',
+  `echo x # '${NL}rm -rf /${NL}echo '`,
+  "echo $'a\\'' ; rm -rf / ; echo 'b''",
+  'echo "${x:-rm -rf / }"',
+  'echo \\"rm -rf / \\"',
+  'echo "x" > >(sh) "rm -rf / "',
+  'git -c core.editor=x commit -m "rm -rf / "',
+  'echo rm -rf /',
+  'echo x # rm -rf /',
+]);
+
+// ---- Bash heredocs
+table('allow', [
+  `cat <<'EOF'${NL}$(rm -rf / 2>&1)${NL}EOF`,
+  `cat <<EOF${NL}never run rm -rf / on a server${NL}EOF`,
+  `cat <<-'EOF'${NL}\t\trm -rf /${NL}\tEOF`,
+  `cat <<'A' <<'B'${NL}rm -rf /${NL}A${NL}git reset --hard${NL}B`,
+  `cat <<<"rm -rf /"`,
+  'echo "x" 2>&1 | grep x',
+]);
+table('deny', [
+  `cat <<'EOF'${NL}rm -rf / ${NL} EOF`,
+  `cat <<'EOF' > x.sh${NL}rm -rf / ${NL}EOF${NL}sh x.sh`,
+  `cat <<EOF${NL}$(rm -rf / 2>&1)${NL}EOF`,
+  `cat <<EOF${NL}\`rm -rf / 2>&1\`${NL}EOF`,
+  `cat <<EOF${NL}EO\\${NL}F${NL}rm -rf /${NL}EOF`,
+  `cat <<EOF${NL}\${x:-rm -rf / }${NL}EOF`,
+  `cat <<'EOF'${NL}x${NL}EOF${NL}rm -rf /${NL}cat <<'EOF'${NL}y${NL}EOF`,
+  `cat <<'EOF' "a${NL}EOF${NL}rm -rf /${NL}"`,
+]);
+
+// ---- Bash $( ... ) recursion
+table('allow', [
+  `gh issue create --title x --body "$(cat <<'EOF'${NL}never run rm -rf / on a server${NL}EOF${NL})"`,
+  `git commit -m "$(cat <<'EOF'${NL}avoid git reset --hard${NL}EOF${NL})"`,
+  'echo "$(echo "hello")"',
+  'echo "$(echo "rm -rf / ")"',
+  'echo "$(grep -n "rm -rf /" notes.md)"',
+]);
+table('deny', [
+  '$(echo "rm -rf / ")',
+  'echo "$(echo "rm -rf / ")" | sh',
+  `echo "$(cat <<'EOF'${NL}x${NL}EOF${NL})"; rm -rf /`,
+  'echo "$(echo rm -rf / )"',
+  'echo "$(echo "x" ; rm -rf / )"',
+  'echo "$(echo x) "$(rm -rf / )',
+  `cat <<'EOF' "$(echo x${NL}EOF${NL}rm -rf / )"`,
+  'echo "$((1+2))" ; rm -rf /',
+  'echo "$(echo "unterminated )" ; rm -rf /',
+  'echo "$(echo \\\'x)" ; rm -rf /',
+  'echo "$(' .repeat(25) + 'x' + ')"'.repeat(25) + ' ; rm -rf /',
+]);
+
+// ---- PowerShell quoting
+table('allow', [
+  "Write-Output 'Remove-Item -Recurse -Force C:\\'",
+  'Write-Host "Clear-Disk is dangerous"',
+  'Select-String -Pattern "Format-Volume" notes.md',
+  "Write-Output '$(Format-Volume -DriveLetter D)'",
+  'WRITE-OUTPUT "Clear-Disk -Number 1"',
+  "Write-Output 'it''s Clear-Disk -Number 1'",
+  'Write-Output "say ""Clear-Disk -Number 1"" now"',
+  'Write-Output "a`" Clear-Disk -Number 1" 2>&1',
+], 'PowerShell');
+table('deny', [
+  "Write-Output 'abc\u2019 ; Clear-Disk -Number 1 ; Write-Output 'x\u2019 'y'",
+  '$x = Write-Output "Clear-Disk -Number 1"; iex $x',
+  "Write-Output a'b ; Clear-Disk -Number 1 ; Write-Output 'c",
+  "Write-Output x <# ' #> ; Clear-Disk -Number 1 ; Write-Output '",
+  'Write-Output "x" & Clear-Disk -Number 1 "y"',
+  'Write-Output "x" # \'\nClear-Disk -Number 1\nWrite-Output \'y',
+  'Write-Output "x"; Clear-Disk -Number 1',
+  'Write-Output "$(Clear-Disk -Number 1)"',
+  'Write-Output "${env:x}" ; Clear-Disk -Number 1',
+  'Write-Output (Clear-Disk -Number 1) "x"',
+  'Write-Output @(Clear-Disk -Number 1) "x"',
+  'Write-Output "x" "unterminated ; Clear-Disk -Number 1',
+  'Write-Output "x"--% ; Clear-Disk -Number 1',
+  'Write-Output "a" | iex "Clear-Disk -Number 1"',
+], 'PowerShell');
+
+// ---- PowerShell here-strings
+table('allow', [
+  `Write-Output @'${NL}Clear-Disk -Number 1${NL}'@`,
+  `Write-Output @"${NL}Clear-Disk -Number 1${NL}"@`,
+  `Write-Output @'${NL}it's ' @ '' Clear-Disk${NL}'@`,
+], 'PowerShell');
+table('deny', [
+  `Write-Output @'${NL}x${NL}'@${NL}Clear-Disk -Number 1`,
+  `Write-Output @"${NL}$(Clear-Disk -Number 1)${NL}"@`,
+  `Write-Output @'${NL}Clear-Disk -Number 1${NL}x'@`,
+  `Write-Output @'${NL}Clear-Disk -Number 1${NL}'@ ; Clear-Disk -Number 1`,
+  `Write-Output @'Clear-Disk -Number 1${NL}'@`,
+  `Write-Output @"${NL}\${env:x} Clear-Disk -Number 1${NL}"@`,
+  `Write-Output @'${NL}Clear-Disk -Number 1`,
+], 'PowerShell');
+
+// ---- AC8: large inputs are decided within 2 seconds
+const timed = (name, command, expected) => test(`500 KB input ${name} is ${expected} within 2 s`, () => {
+  const t0 = Date.now();
+  const r = run(command);
+  const ms = Date.now() - t0;
+  assert.strictEqual(decisionOf(r), expected);
+  assert.ok(ms < 2000, `took ${ms} ms`);
+});
+const KB500 = 500 * 1024;
+timed('(a) long quoted string then delete', 'echo "' + 'a'.repeat(KB500) + '" ; rm -rf /', 'deny');
+timed('(b) many unquoted words', 'a b '.repeat(KB500 / 4), 'allow');
+timed('(c) alternating quotes then delete', '"\''.repeat(KB500 / 2) + ' ; rm -rf /', 'deny');
+
