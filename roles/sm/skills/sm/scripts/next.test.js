@@ -92,3 +92,29 @@ test('run picks from paginated gh output via the injected runner', () => {
   assert.strictEqual(out, '#2 bug sev:1 — Bad');
   assert.ok(calls[0].includes('api') && calls[0].some((a) => a.includes('repos/o/r/issues')));
 });
+
+test('label names match case-insensitively (Bug ranks as a bug, Blocked is skipped)', () => {
+  const picked = pickNext([issue(1, ['story', 'prio:1']), issue(2, ['Bug', 'SEV:3']), issue(3, ['Bug', 'Blocked'])]);
+  assert.strictEqual(picked.number, 2);
+});
+
+test('only numbers directly after Blocked by count as blockers', () => {
+  const free = pickNext([issue(5, ['story'], { body: 'Blocked by #3. See #11' }), issue(11, ['epic'])]);
+  assert.strictEqual(free.number, 5);
+});
+
+test('owner/repo#n is never a local blocker', () => {
+  const picked = pickNext([issue(5, ['story', 'prio:1'], { body: 'Blocked by other/repo#3' }), issue(3, ['story', 'prio:3'])]);
+  assert.strictEqual(picked.number, 5);
+});
+
+test('comma and "and" separated lists after Blocked by all count', () => {
+  const picked = pickNext([
+    issue(9, ['story', 'prio:1'], { body: 'blocked by #5, #6 and #7' }),
+    issue(7, ['epic']),
+    issue(8, ['story', 'prio:3']),
+  ]);
+  assert.strictEqual(picked.number, 8);
+  const eligible = pickNext([issue(9, ['story'], { body: 'Blocked by #5, #6 and #7' }), issue(7, ['story', 'prio:3'])]);
+  assert.strictEqual(eligible.number, 7);
+});
