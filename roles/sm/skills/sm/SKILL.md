@@ -43,17 +43,19 @@ Never dispatch `general-purpose` as a role stand-in. If a role agent is missing,
 After every role dispatch (BA, Explorer, Architect, Dev, Tester, Reviewer, including re-dispatches), add a line to status.md's log: `- <date> <role> round <k> <tokens>K`. Take the count from the harness's task notification for that dispatch (`/usage` is not available to subagents). Compare it with that role's budget in the lane's table in `<this skill's base directory>/../../../README.md` (the plugin's README); above it, end the line with `OVER BUDGET` and name the role in the step 9 report. Over budget only flags: never stop or redo a dispatch for it. Lane XS has no dispatches, so no log.
 
 ## 0. Preconditions
-- `gh api repos/R` must work (gives `default_branch`). Otherwise stop: repo bootstrap is not built yet (#8).
+- `gh api repos/R` must work (gives `default_branch`). If it fails or there is no `origin`, dispatch `roles:po` with `MODE: bootstrap` and the project folder. `STATUS: blocked` with FINDINGS: show them to the user and stop; the user fixes or ignores them, then dispatch again. Otherwise continue with the new repo.
 - Labels: run `node <this skill's base directory>/scripts/labels.js R` once per run, before touching any label. It creates only the missing standard labels (type, sev, prio, status) and prints `<n> created`.
 - Argument: an issue number, a request in words (step 1a), or `next`. For `next`, run `node <this skill's base directory>/scripts/next.js R` and read only its one output line. `BACKLOG EMPTY`: report that and stop (unattended: see Unattended runs). Otherwise continue with the printed `#<n>`. It skips `blocked`, `needs-you`, `in-progress`, `epic` (trackers, not work items) and issues blocked by open issues.
 - Housekeeping: for each folder in `.claude/worktrees/`, if its branch's PR is merged or closed, run `git worktree remove` on it and delete the local branch.
 
 ## 1a. A request in words
 - Search open issues for its 3–5 key words. If one clearly matches, say which and use it.
+- A bug report in words (not yet an issue): dispatch `roles:po` with `MODE: triage`, REPO and the report; it files one bug issue (or comments on a duplicate). Continue with the returned number.
+- A request clearly bigger than lane L: file it first as the parent (title, request in the user's words, label `epic`, no `ready`), then dispatch `roles:po` with `MODE: slice`, REPO and that number; report the new issues and stop, they are picked up one by one.
 - Otherwise file it: a short title, the request in the user's own words, a `Done when:` line if the request implies one, labels `bug` + `sev:<1-3>` for broken behavior or `story`/`chore` otherwise, plus `prio:2` and `ready`. Then continue with that number.
 
 ## 1. Load the issue
-`gh api repos/R/issues/<n>`. If closed, stop and say so.
+`gh api repos/R/issues/<n>`. If closed, stop and say so. Labelled `epic`: dispatch `roles:po` with `MODE: slice`, REPO and the number, report the new issues, and stop (this step, before picking a lane).
 
 ## 2. Pick the lane
 State it in one line with the reason; the user may override, so don't wait for a reply.
