@@ -1,34 +1,43 @@
-# Review #8 (round 3)
-VERDICT: changes-requested
+# Review #8 (round 4)
+VERDICT: approve
 ## Checks
-- `node --test roles/` (node v26.14.0) → 71 pass, 0 fail (includes the new test "reports a tracked secret once")
+- `node --test roles/` (node v26.14.0) → 73 pass, 0 fail
 - `node --test hooks/` → 14 tests, 13 pass, 0 fail, 1 skipped (hooks not touched)
-- Timing probe (re-run): scratch repo with 1500 files committed twice (3004 objects; the 1500 old blobs are read through the new batch reader) → `scan.js .` exit 0 in **3.4 s** (`time`). Round 2: 1500 blobs took 125 s. The round-2 Important finding is fixed.
-- Batch parser probe: 7 blobs of different sizes committed then `git rm`'d, a secret on line 4 of `p6 with space.txt` and on line 2 of a CRLF file `p7.txt` → both reported with the right path, line and short sha; exit 1. Header/content offsets are parsed correctly.
-- Dedupe hole probe: commit `a.txt` with an AWS key → scan reports `a.txt:1`, exit 1. Then overwrite `a.txt` with `clean` and do not stage it (`git status`: ` M a.txt`; `git show HEAD:a.txt` still has the key) → scan prints nothing, **exit 0**. See Finding 1.
-- No lint or build in this project. Worktree left clean (`git status --short` empty).
+- `node --test` (repo root) → 87 tests, 86 pass, 0 fail, 1 skipped
+- Regression test really fails without the fix: `git show 0520c0d:roles/po/scripts/scan.js` copied to the scratchpad next to the current scan.test.js → 11 pass, **1 fail**: "scanDir reports the committed blob when the tracked file is edited or deleted unstaged". With the fix: passes.
+- Batch test ("finds a secret in the last of several history blobs") mutation probe, scratch copies only: `pos += w.size` (drop the +1) → fails; `pos = out.indexOf(10, pos)` (drop the +1) → fails. `pos += w.size + 2` and `w.size - 1` → still pass, but both are harmless (the `indexOf(10)` header search resyncs; dropping the trailing LF loses no text). The test pins the offsets that matter.
+- CLI probes on scratch repos (commit `a.txt` with an AWS key, then change the working tree), `node scan.js .`:
+  - edit unstaged (` M`) → `a.txt@9d52f96:1 … (in git history)`, exit 1 (round 3 Critical fixed)
+  - delete unstaged (` D`) → history finding, exit 1
+  - staged clean (`M `) → history finding, exit 1
+  - staged clean + working copy with the key again (`MM`) → tree and history finding, exit 1
+  - `git rm --cached` → tree and history finding, exit 1
+  - unstaged rename → `c.txt:1` and history finding, exit 1
+  - same blob at two paths, one edited unstaged → `a2.txt:1` (the blob's content is still read through the clean path), exit 1
+  - `git update-index --assume-unchanged a.txt` + edit → **exit 0** (see Minor 1)
+  - `git update-index --skip-worktree a.txt` + delete, and a sparse checkout → **exit 0** (see Minor 1)
+- No lint or build in this project. Worktree left clean (`git status --short` empty before writing this file).
 
 ## Spec
 - Issue: PO role, slicing and triage adapted to gh, ready checklist before `ready` → met (unchanged)
-- Issue: bootstrap a private repo, "secret and >50 MB scan first; stop and ask if anything is found" → **wrong** since 0520c0d: a secret or big file in HEAD is missed when the working copy of that path differs from the index (Finding 1). Round 2 caught this case.
+- Issue: bootstrap a private repo, "secret and >50 MB scan first; stop and ask if anything is found" → met. The round 3 hole (unstaged edit or delete hides the committed blob) is closed (scan.js:73-78, test scan.test.js "edited or deleted unstaged"). Remaining gap only with index flags that tell git to ignore the working tree (Minor 1).
 - Issue: BACKLOG.md items become issues, then BACKLOG.md deleted → met
 - Issue: `omitClaudeMd: true` → met
 - AC1 plugin + structure test → met
 - AC2 51 MB file + ghp_ token, exit 1; clean silent; gitignored not scanned → met (tests pass)
 - AC3 backlog.js → met
 - AC4 agent modes, checklist, bootstrap order, return block → met
-- AC5 SM step 0 bootstrap; epics to slice, bugs to triage → met (unchanged)
+- AC5 SM step 0 bootstrap; epics to slice, bugs to triage → met
 - AC6 live bootstrap and slice → n/a here (SM's check after merge)
-- Round 2 Important (one process per blob) → fixed (scan.js:88-103; 3.4 s for 1500 blobs)
-- Round 2 Minor 1 (duplicate tree and history finding) → fixed, but the fix opens Finding 1
-- Round 2 Minor 2 (history findings need a rewrite) → fixed (agent.md:36)
-- Round 2 Minor 3 (text 5-50 MB not scanned) → not changed; it was Minor and the limit is documented in implement.md
+- Round 3 Critical → fixed, regression test fails before and passes after
+- Round 3 Minor (multi-blob batch test) → fixed (see mutation probe)
+- No unrequested behavior added in ef1daf3 (scan.js +4/-2, one test each for the two round 3 items).
 
 ## Findings
-- [Critical] roles/po/scripts/scan.js:70-82 The dedupe skips every history blob whose sha is in the **index** (`git ls-files -s`), but the tree scan reads the **working tree**. When a tracked file is changed or deleted on disk without staging, its index blob (= HEAD blob, which the push sends) is scanned by neither pass. Verified above: committed key, unstaged edit → exit 0. This is exactly the path the agent describes: the scan reports `a.txt:1`, the user "fixed" the file, the re-run starts at step 2 (agent.md:36) and finds nothing, and step 4 pushes HEAD with the key. The same goes for a >50 MB tracked file deleted from disk without `git rm`. → Only skip a blob when the working copy of that path matches the index: build `current` from `git ls-files -s -z` minus the paths in `git ls-files -m -d -z` (modified or deleted in the working tree). Add a regression test next to "reports a tracked secret once": commit a secret, overwrite the file without staging, expect a finding (`a.txt@<sha>` in history). (confidence 95)
+- none
 
 ## Minor
-- roles/po/scripts/scan.test.js The batch reader has no test with several blobs in one chunk where the finding is not in the first blob; the existing history test would not catch an off-by-one in the offset parsing. My probe above shows it is correct today; a 3-4 blob case would keep it that way.
+- roles/po/scripts/scan.js:74-78 Tree and history together still miss a HEAD blob when its index entry has the assume-unchanged or skip-worktree bit (also every path outside a sparse checkout): `ls-files -m -d` does not report those paths, so the blob counts as "current" while the tree scan reads other content or nothing. Verified: committed key + `--assume-unchanged` + edit → exit 0; `--skip-worktree` + delete → exit 0. Round 2 (no dedupe) caught both. Rare for a local-only bootstrap target, so it does not block. One-line fix: read `git ls-files -s -v -z` and add to `current` only entries tagged `H` (lowercase = assume-unchanged, `S` = skip-worktree); add a test with `git update-index --assume-unchanged`.
 
 ## Out of scope
 - none

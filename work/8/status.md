@@ -4,3 +4,4 @@ log:
 - 2026-12-05 started
 - 2026-12-05 review round 2 changes-requested (scan perf); round 3 under user's blanket approval
 - 2026-12-05 review round 3: 1 critical (dedupe regression); round 4
+- 2026-12-05 reviewer approved; shipped
