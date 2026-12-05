@@ -257,3 +257,6 @@ test('force-with-lease gets the same no-prompt decision with and without global 
 table('allow', [
   'git -C ../repo status', 'git -c core.pager=less log', 'git --no-pager -C ../repo reset --soft HEAD~1', 'git --git-dir=.git push origin feature',
 ]);
+
+// ---- #19 (tester): other global options and restore also ask
+table('ask', ['git -C ../repo restore .', 'git -p reset --hard', 'git --bare reset --hard', 'git --exec-path=/x push --force origin feature', 'git --paginate push -f origin feature']);
