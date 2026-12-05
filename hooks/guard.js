@@ -25,12 +25,12 @@ const deny = [
 
 const ask = [
   [R(gitPrefix + String.raw`push\b.*\s(--force|-f)(\s|$)`), 'Force push rewrites remote history (use --force-with-lease if you must)'],
-  [R(String.raw`\bgit\s+push\b.*\b(main|master)\b`), 'Pushing directly to main/master'],
+  [R(gitPrefix + String.raw`push\b.*\b(main|master)\b`), 'Pushing directly to main/master'],
   [R(gitPrefix + String.raw`reset\s+--hard\b`), 'git reset --hard discards uncommitted work'],
-  [R(String.raw`\bgit\s+clean\s+-[a-zA-Z]*f`), 'git clean -f permanently deletes untracked files'],
+  [R(gitPrefix + String.raw`clean\s+-[a-zA-Z]*f`), 'git clean -f permanently deletes untracked files'],
   // Case-sensitive on purpose: -D force-deletes, lowercase -d is the safe delete.
-  [new RegExp(String.raw`\bgit\s+branch\s+-D\b`), 'Force-deleting a branch'],
-  [R(String.raw`\bgit\s+(checkout|restore)\s+(--\s+)?\.(\s|$)`), 'Discarding all local changes'],
+  [new RegExp(gitPrefix + String.raw`branch\s+-D\b`), 'Force-deleting a branch'],
+  [R(gitPrefix + String.raw`(checkout|restore)\s+(--\s+)?\.(\s|$)`), 'Discarding all local changes'],
 ];
 
 function respond(decision, reason) {

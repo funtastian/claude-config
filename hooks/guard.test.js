@@ -246,3 +246,14 @@ table('ask', [
   'git --no-pager push --force origin feature', 'git --no-pager reset --hard',
   'git --no-pager -C "../my repo" -c core.pager=less --git-dir=.git --work-tree=. push -f origin feature',
 ]);
+sameAsk('git -C ../repo push origin main', 'git push origin main');
+sameAsk('git -C ../repo clean -fd', 'git clean -fd');
+sameAsk('git -C ../repo branch -D old', 'git branch -D old');
+sameAsk('git -C ../repo checkout .', 'git checkout .');
+test('force-with-lease gets the same no-prompt decision with and without global options', () => {
+  assert.strictEqual(decisionOf(run('git push --force-with-lease origin feature')), 'allow');
+  assert.strictEqual(decisionOf(run('git -C ../repo -c core.pager=less push --force-with-lease origin feature')), 'allow');
+});
+table('allow', [
+  'git -C ../repo status', 'git -c core.pager=less log', 'git --no-pager -C ../repo reset --soft HEAD~1', 'git --git-dir=.git push origin feature',
+]);
