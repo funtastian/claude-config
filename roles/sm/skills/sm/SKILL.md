@@ -1,6 +1,6 @@
 ---
 name: sm
-description: Scrum Master orchestrator. Runs a GitHub issue through the role pipeline (Dev, Tester, Reviewer, more to come) in its own worktree and stops at the merge. Use when the user types /sm, says "work on #12" or "run the backlog", or asks for a feature, bug fix or multi-file change in a repo with a GitHub remote.
+description: Scrum Master orchestrator. Runs a GitHub issue through the role pipeline (BA, Explorer, Architect, Dev, Tester, Reviewer) in its own worktree and stops at the merge. Use when the user types /sm, says "work on #12" or "run the backlog", or asks for a feature, bug fix or multi-file change in a repo with a GitHub remote.
 argument-hint: "#<issue> | next"
 ---
 
@@ -40,7 +40,7 @@ State it in one line with the reason; the user may override, so don't wait for a
 - **XS**: one obvious edit (typo, config value, one line). You do it yourself, then step 7 without a Reviewer.
 - **S**: clear expected behavior, small surface (about 3 files or fewer), no data model or API change, no open business question. Dev → Reviewer.
   Never S: security-sensitive logic (guards, auth, permissions, parsing untrusted input), or a change that must keep every existing behavior of a large rule set. Those need a design first (lane L).
-- **M / L**: anything bigger or unclear. Do step 3 (setup) first, then step 2b (BA). Lane M: BA → checkpoint → Dev → Tester → Reviewer (steps 4–6). Lane L keeps the bridge until the Architect exists (#7): after the BA's plan.md, you add the approach (key decision and its trade-off) and ordered tasks with the files they touch to plan.md, commit it, then checkpoint → Dev → Tester → Reviewer.
+- **M / L**: anything bigger or unclear. Do step 3 (setup) first, then step 2b (BA). Lane M: BA → checkpoint → Dev → Tester → Reviewer (steps 4–6). Lane L: BA → checkpoint → Explorer → Architect → Dev → Tester → Reviewer (steps 2c, 2d, then 4–6). A design is not a user checkpoint.
 
 ## 2b. BA (lanes M and L)
 Spawn `roles:ba` with:
@@ -51,9 +51,17 @@ MODE: <story|bug|discovery>   (bug for broken behavior, discovery when the issue
 ANSWERS: <user answers, else none>
 ```
 Then verify `git -C <WT> status --short` shows only `work/<n>/plan.md` (revert anything else, note it in status.md) and commit it: `plan: #<n>`.
-- `STATUS: questions`: at most two dispatches in total. Ask the user the questions in one round, numbered, each with its recommended answer (their "yes" accepts it), then dispatch once more with ANSWERS. Never a third round: open points are assumptions in plan.md. Unattended runs: label `needs-you`, comment the questions, stop.
+- `STATUS: questions`: at most two dispatches in total (`MODE: revise` does not count). Ask the user the questions in one round, numbered, each with its recommended answer (their "yes" accepts it), then dispatch once more with ANSWERS. Never a third round: open points are assumptions in plan.md. Unattended runs: label `needs-you`, comment the questions, stop.
 - `MODE: discovery`: show the options and the recommendation, then stop for the user's decision.
 - `STATUS: done`: checkpoint. Show the user the criteria (at most 10 lines) and wait for their yes. Unattended runs: label `needs-you`, comment the criteria, stop.
+
+## 2c. Explorer (lane L)
+Spawn `roles:explorer` with ISSUE, WORKTREE. Then verify `git -C <WT> status --short` shows only `work/<n>/explore.md` (revert anything else, note it in status.md) and commit it: `explore: #<n>`.
+
+## 2d. Architect (lane L)
+Spawn `roles:architect` with ISSUE, WORKTREE, `MODE: <full|tasks>` (tasks for a bug or a small item, else full) and no ANSWERS (it reads the revised plan). Verify `git -C <WT> status --short` shows only `work/<n>/design.md` (revert anything else, note it in status.md) and commit it: `design: #<n>`.
+- `STATUS: handback` (a constraint breaks a criterion): once per item, re-dispatch `roles:ba` with `MODE: revise` and `CONFLICT: <CONFLICT line>` (the BA keeps plan.md's Answers and records the change under `## Revisions`; `questions` means ask the user). Commit it `plan: #<n> revised`, repeat the BA checkpoint with the user, then redo 2c only if the scope changed, and 2d. A second handback: label `needs-you`, comment the conflict, stop.
+- `STATUS: done`: `COVERAGE` must read n/n, else re-dispatch once; still not n/n: label `needs-you`, stop. Then step 4.
 
 ## 3. Set up the item
 - `git fetch origin`. Branch `<n>-<short-slug>`. Worktree `.claude/worktrees/<branch>`, created from `origin/<default>`. If the branch already exists, reuse it (resume).
@@ -99,7 +107,7 @@ Then `git -C <WT> status --short` must show only `work/<n>/review.md`. Revert an
 ## 6. Hand over for merge
 - If the item changed anything under `roles/`, bump the patch version in `roles/.claude-plugin/plugin.json` in the item branch before pushing.
 - `git -C <WT> push -u origin <branch>`. Never push to the default branch, never force.
-- Open the PR (REST, see top), title = issue title. Body: a 3-line summary from implement.md, the verdict line from review.md, links to implement.md, test.md (if present) and review.md, `Closes #<n>`. Write the body with your commit-pr-writer conventions if available.
+- Open the PR (REST, see top), title = issue title. Body: a 3-line summary from implement.md, the verdict line from review.md, links to design.md (lane L), implement.md, test.md (if present) and review.md, `Closes #<n>`. Write the body with your commit-pr-writer conventions if available.
 - Labels: remove `in-progress`, add `needs-you` (waiting for merge). Comment the PR link on the issue.
 - Merging is the user's call. Never merge.
 
@@ -107,7 +115,7 @@ Then `git -C <WT> status --short` must show only `work/<n>/review.md`. Revert an
 Same setup (step 3), make the edit, run the project's relevant check, commit, then step 6 with `Lane XS, no review` in the PR body.
 
 ## 8. File findings
-Collect the `## Out of scope` sections of implement.md, test.md (if present) and review.md. For each finding:
+Collect the `## Out of scope` sections of explore.md and design.md (lane L), implement.md, test.md (if present) and review.md. For each finding:
 - Search open issues for 3–5 key words of the finding. If a match exists, comment `Seen again while working on #<n>: <one line>` on it instead.
 - Else create an issue with a clear title, the finding, `Found while working on #<n>.`, and labels: `bug` + `sev:<1-3>` for defects, otherwise `chore`; plus `prio:3` and `ready`.
 No asking: filing issues is pre-approved.

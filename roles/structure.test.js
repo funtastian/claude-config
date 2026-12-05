@@ -75,3 +75,56 @@ test('third-party attribution for tester source', () => {
   assert.ok(tp.includes('pr-test-analyzer'));
   assert.ok(fs.readFileSync(path.join(root, 'tester', 'ref', 'coverage.md'), 'utf8').split('\n')[0].includes('pr-test-analyzer'));
 });
+
+test('plugin lists the explorer and architect agents', () => {
+  assert.ok(plugin.agents.includes('./explorer/agent.md'));
+  assert.ok(plugin.agents.includes('./architect/agent.md'));
+});
+
+test('explorer frontmatter', () => {
+  const fm = frontmatter(path.join(root, 'explorer', 'agent.md'));
+  assert.strictEqual(fm.name, 'explorer');
+  assert.strictEqual(fm.model, 'haiku');
+  assert.strictEqual(fm.tools, 'Read, Grep, Glob, Write');
+  const text = fs.readFileSync(path.join(root, 'explorer', 'agent.md'), 'utf8');
+  for (const w of ['work/<n>/explore.md', '## Out of scope']) assert.ok(text.includes(w), w);
+});
+
+test('architect frontmatter, template and return block', () => {
+  const file = path.join(root, 'architect', 'agent.md');
+  const fm = frontmatter(file);
+  assert.strictEqual(fm.name, 'architect');
+  assert.strictEqual(fm.model, 'opus');
+  assert.strictEqual(fm.effort, 'high');
+  assert.strictEqual(fm.tools, 'Read, Grep, Glob, Write');
+  const text = fs.readFileSync(file, 'utf8');
+  for (const w of ['work/<n>/design.md', '## Options', '## Decision', '## Tasks', 'Coverage:', '## Out of scope',
+    'STATUS: done | handback', 'OPTIONS:', 'TASKS:', 'COVERAGE:', 'CONFLICT:']) assert.ok(text.includes(w), w);
+  for (const f of ['design.md', 'seams.md']) {
+    const ref = path.join(root, 'architect', 'ref', f);
+    assert.ok(fs.existsSync(ref), f);
+    assert.ok(fs.readFileSync(ref, 'utf8').split(/\s+/).length < 1500, `${f} under 1,500 words`);
+  }
+});
+
+test('SM lane L runs Explorer and Architect, hands back to BA once, no bridge', () => {
+  const sm = fs.readFileSync(path.join(root, 'sm', 'skills', 'sm', 'SKILL.md'), 'utf8');
+  assert.ok(sm.includes('BA → checkpoint → Explorer → Architect → Dev → Tester → Reviewer'));
+  for (const w of ['roles:explorer', 'roles:architect', 'explore.md', 'design.md']) assert.ok(sm.includes(w), w);
+  assert.ok(!/bridge/i.test(sm), 'no bridge wording');
+});
+
+test('third-party attribution for architect sources', () => {
+  const tp = fs.readFileSync(path.join(root, 'THIRD_PARTY.md'), 'utf8');
+  for (const w of ['code-architect', 'code-explorer', 'codebase-design', 'domain-modeling', 'analyze']) assert.ok(tp.includes(w), w);
+  for (const f of ['design.md', 'seams.md']) {
+    assert.ok(fs.readFileSync(path.join(root, 'architect', 'ref', f), 'utf8').split('\n')[0].startsWith('<!--'), f);
+  }
+});
+
+test('handback round trip: BA revise mode and SM wiring', () => {
+  const ba = fs.readFileSync(path.join(root, 'ba', 'agent.md'), 'utf8');
+  const sm = fs.readFileSync(path.join(root, 'sm', 'skills', 'sm', 'SKILL.md'), 'utf8');
+  for (const w of ['MODE `revise`', '## Revisions', 'CONFLICT']) assert.ok(ba.includes(w), `ba: ${w}`);
+  for (const w of ['MODE: revise', 'CONFLICT:']) assert.ok(sm.includes(w), `sm: ${w}`);
+});
