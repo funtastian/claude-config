@@ -9,3 +9,4 @@ Role reference files adapt (trim and rewrite) parts of these projects. Each adap
 | [obra/superpowers](https://github.com/obra/superpowers): verification-before-completion | MIT, (c) 2025 Jesse Vincent (`licenses/superpowers.MIT.txt`) | `reviewer/ref/review.md`, `sm/skills/sm/SKILL.md` (evidence rule) |
 | [mattpocock/skills](https://github.com/mattpocock/skills): grilling, to-spec | MIT, (c) 2026 Matt Pocock (`licenses/mattpocock-skills.MIT.txt`) | `ba/ref/clarify.md`, `ba/ref/plan-template.md` |
 | [github/spec-kit](https://github.com/github/spec-kit): clarify (ambiguity taxonomy, 5-question cap) | MIT, (c) GitHub, Inc. (`licenses/speckit.MIT.txt`) | `ba/ref/clarify.md` |
+| [anthropics/claude-plugins-official](https://github.com/anthropics/claude-plugins-official): pr-review-toolkit pr-test-analyzer | Apache-2.0, Anthropic (`licenses/anthropic-claude-plugins-official.Apache-2.0.txt`) | `tester/ref/coverage.md`. Modified: condensed, criteria trace added. |

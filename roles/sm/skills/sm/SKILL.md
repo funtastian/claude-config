@@ -1,6 +1,6 @@
 ---
 name: sm
-description: Scrum Master orchestrator. Runs a GitHub issue through the role pipeline (Dev, Reviewer, more to come) in its own worktree and stops at the merge. Use when the user types /sm, says "work on #12" or "run the backlog", or asks for a feature, bug fix or multi-file change in a repo with a GitHub remote.
+description: Scrum Master orchestrator. Runs a GitHub issue through the role pipeline (Dev, Tester, Reviewer, more to come) in its own worktree and stops at the merge. Use when the user types /sm, says "work on #12" or "run the backlog", or asks for a feature, bug fix or multi-file change in a repo with a GitHub remote.
 argument-hint: "#<issue> | next"
 ---
 
@@ -40,7 +40,7 @@ State it in one line with the reason; the user may override, so don't wait for a
 - **XS**: one obvious edit (typo, config value, one line). You do it yourself, then step 7 without a Reviewer.
 - **S**: clear expected behavior, small surface (about 3 files or fewer), no data model or API change, no open business question. Dev → Reviewer.
   Never S: security-sensitive logic (guards, auth, permissions, parsing untrusted input), or a change that must keep every existing behavior of a large rule set. Those need a design first (lane L).
-- **M / L**: anything bigger or unclear. Do step 3 (setup) first, then step 2b (BA). Lane M: BA → checkpoint → Dev → Reviewer (steps 4–6; the Tester joins in #6). Lane L keeps the bridge until the Architect exists (#7): after the BA's plan.md, you add the approach (key decision and its trade-off) and ordered tasks with the files they touch to plan.md, commit it, then checkpoint → Dev → Reviewer.
+- **M / L**: anything bigger or unclear. Do step 3 (setup) first, then step 2b (BA). Lane M: BA → checkpoint → Dev → Tester → Reviewer (steps 4–6). Lane L keeps the bridge until the Architect exists (#7): after the BA's plan.md, you add the approach (key decision and its trade-off) and ordered tasks with the files they touch to plan.md, commit it, then checkpoint → Dev → Tester → Reviewer.
 
 ## 2b. BA (lanes M and L)
 Spawn `roles:ba` with:
@@ -78,6 +78,11 @@ ANSWERS: <user answers to earlier questions, else none>
 Then verify: `git -C <WT> log --oneline <base>..HEAD` shows commits, `git -C <WT> status --short` is empty, and `work/<n>/implement.md` exists.
 - `STATUS: blocked` with questions: ask the user (numbered, your recommended answer each), then dispatch again with ANSWERS.
 - `STATUS: handback` (3 failed fixes or the spec is wrong): label `needs-you`, comment the reason, stop.
+
+## 4b. Tester (lanes M and L)
+Spawn `roles:tester` with the same ISSUE, WORKTREE and BASE as Dev (no ROUND). Note Dev's `HEAD` sha first. Afterwards `git -C <WT> diff --name-status <that sha>..HEAD` must show only test files and `work/<n>/test.md`: revert anything else and note it in status.md. Commit test.md if uncommitted: `test: #<n> round <k>`.
+- `STATUS: fail`: back to step 4, round 2 with `REVIEW: work/<n>/test.md`. This shares the 2-round budget with the Reviewer; `fail` after round 2: label `needs-you`, comment the failing tests, stop.
+- `STATUS: pass`: step 5.
 
 ## 5. Reviewer
 Spawn `roles:reviewer` with:

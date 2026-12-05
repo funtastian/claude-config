@@ -47,3 +47,31 @@ test('third-party attribution for ba sources', () => {
   for (const w of ['grilling', 'to-spec', 'clarify']) assert.ok(tp.includes(w), w);
   assert.ok(fs.existsSync(path.join(root, 'licenses', 'speckit.MIT.txt')));
 });
+
+test('plugin lists the tester agent', () => {
+  assert.ok(plugin.agents.includes('./tester/agent.md'));
+});
+
+test('tester frontmatter and return block', () => {
+  const file = path.join(root, 'tester', 'agent.md');
+  const fm = frontmatter(file);
+  assert.strictEqual(fm.name, 'tester');
+  assert.strictEqual(fm.model, 'sonnet');
+  assert.strictEqual(fm.tools, 'Read, Edit, Write, Bash, Grep, Glob');
+  const text = fs.readFileSync(file, 'utf8');
+  for (const w of ['STATUS: pass | fail', 'CRITERIA:', 'ADDED:', 'work/<n>/test.md']) assert.ok(text.includes(w), w);
+  assert.ok(fs.existsSync(path.join(root, 'tester', 'ref', 'coverage.md')));
+});
+
+test('SM puts the tester between dev and reviewer and reviewer reads test.md', () => {
+  const sm = fs.readFileSync(path.join(root, 'sm', 'skills', 'sm', 'SKILL.md'), 'utf8');
+  assert.ok(sm.includes('Dev → Tester → Reviewer'));
+  assert.ok(sm.includes('roles:tester'));
+  assert.ok(fs.readFileSync(path.join(root, 'reviewer', 'agent.md'), 'utf8').includes('test.md'));
+});
+
+test('third-party attribution for tester source', () => {
+  const tp = fs.readFileSync(path.join(root, 'THIRD_PARTY.md'), 'utf8');
+  assert.ok(tp.includes('pr-test-analyzer'));
+  assert.ok(fs.readFileSync(path.join(root, 'tester', 'ref', 'coverage.md'), 'utf8').split('\n')[0].includes('pr-test-analyzer'));
+});
