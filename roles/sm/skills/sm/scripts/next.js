@@ -6,7 +6,7 @@ const { execFileSync } = require('node:child_process');
 const SKIP = ['blocked', 'needs-you', 'in-progress', 'epic'];
 const TYPES = ['bug', 'story', 'chore'];
 
-const names = (issue) => issue.labels.map((l) => (typeof l === 'string' ? l : l.name));
+const names = (issue) => issue.labels.map((l) => (typeof l === 'string' ? l : l.name).toLowerCase());
 const rank = (list, prefix) => {
   const hit = list.find((n) => n.startsWith(prefix));
   const v = hit ? Number(hit.slice(prefix.length)) : NaN;
@@ -15,9 +15,9 @@ const rank = (list, prefix) => {
 
 function blockers(body) {
   const out = [];
-  for (const line of (body || '').split(/\r?\n/)) {
-    if (/blocked by/i.test(line)) for (const m of line.matchAll(/#(\d+)/g)) out.push(Number(m[1]));
-  }
+  // Only a `#n` list directly after "Blocked by": `#3`, `#3, #4`, `#3, #4 and #5`.
+  const list = /\bblocked by:?\s+(#\d+(?:\s*,\s*(?:and\s+)?#\d+|\s+and\s+#\d+)*)/gi;
+  for (const m of (body || '').matchAll(list)) for (const n of m[1].matchAll(/#(\d+)/g)) out.push(Number(n[1]));
   return out;
 }
 
