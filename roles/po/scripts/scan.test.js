@@ -165,3 +165,24 @@ test('scanDir on a clean repo with history is silent', () => {
     assert.deepStrictEqual(scanDir(dir), []);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+test('scanDir reports the committed blob of an assume-unchanged or skip-worktree file that is edited or deleted', () => {
+  const cases = [
+    ['--assume-unchanged', (f) => fs.writeFileSync(f, 'clean\n')],
+    ['--skip-worktree', (f) => fs.rmSync(f)],
+  ];
+  for (const [flag, mutate] of cases) {
+    const dir = tmp();
+    const git = (...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd: dir, stdio: 'ignore' });
+    try {
+      git('init', '-q');
+      fs.writeFileSync(path.join(dir, 'a.txt'), `k ${awsKey()}\n`);
+      git('add', '.'); git('commit', '-q', '-m', 'one');
+      git('update-index', flag, 'a.txt');
+      mutate(path.join(dir, 'a.txt'));
+      const r = run(dir);
+      assert.strictEqual(r.status, 1, flag + ' ' + r.stdout + r.stderr);
+      assert.ok(/a\.txt@[0-9a-f]{7}/.test(r.stdout + r.stderr), flag + ' ' + r.stdout + r.stderr);
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  }
+});
