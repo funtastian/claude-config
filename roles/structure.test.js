@@ -249,6 +249,21 @@ test('po ref files exist, carry attribution and stay short', () => {
   assert.ok(fs.existsSync(path.join(root, 'po', 'ref', 'ready.md')));
 });
 
+test('PO bootstrap stops unattended before creating the repo and sets origin separately', () => {
+  const po = fs.readFileSync(path.join(__dirname, 'po', 'agent.md'), 'utf8');
+  assert.ok(po.includes('Unattended stop'));
+  assert.ok(po.includes("first push needs the user's yes"));
+  assert.ok(po.indexOf('Unattended stop') < po.indexOf('gh api user/repos'));
+  assert.ok(po.includes('git remote add origin'));
+  assert.ok(po.includes('in its own command'));
+  assert.ok(po.includes('leave the commit local'));
+  const sm = fs.readFileSync(path.join(root, 'sm', 'skills', 'sm', 'SKILL.md'), 'utf8');
+  assert.ok(sm.includes('(unattended: add `UNATTENDED: yes`)'));
+  assert.ok(sm.includes('append `bootstrap: <FINDINGS>` to the run file'));
+  assert.ok(sm.includes('blocked at bootstrap: <reason>, needs you'));
+  assert.ok(!sm.includes('unattended: park with `needs-you`'));
+});
+
 test('SM dispatches the PO for bootstrap, slice and triage', () => {
   const sm = fs.readFileSync(path.join(root, 'sm', 'skills', 'sm', 'SKILL.md'), 'utf8');
   assert.ok(sm.includes('roles:po'));
