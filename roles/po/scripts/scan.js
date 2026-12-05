@@ -70,10 +70,11 @@ function scanHistory(dir) {
   // Blobs identical to the current index entry are already reported by the tree scan.
   const current = new Set();
   // Skipped when the working copy differs (modified/deleted unstaged): the tree scan then sees other content.
+  // Only entries tagged H count: assume-unchanged (lowercase) and skip-worktree (S) files are not compared to the working copy.
   try {
     const dirty = new Set(git(['ls-files', '-m', '-d', '-z']).toString().split('\0'));
-    for (const l of git(['ls-files', '-s', '-z']).toString().split('\0')) {
-      const m = /^\d+ ([0-9a-f]+) \d+\t([^]*)$/.exec(l);
+    for (const l of git(['ls-files', '-s', '-v', '-z']).toString().split('\0')) {
+      const m = /^H \d+ ([0-9a-f]+) \d+\t([^]*)$/.exec(l);
       if (m && !dirty.has(m[2])) current.add(m[1]);
     }
   } catch { /* no index */ }
