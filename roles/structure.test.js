@@ -160,3 +160,33 @@ test('SM unattended runs: every ask point parks with a comment, attended asks st
   assert.match(readme, /needs-you/);
   assert.match(readme, /Merges are always yours/);
 });
+
+test('README token budget: lane blocks, roles, budgets, counts, sources', () => {
+  const t = fs.readFileSync(path.join(root, 'README.md'), 'utf8').replace(/\r\n/g, '\n');
+  const lanes = { S: ['Dev', 'Reviewer'], M: ['BA', 'Dev', 'Tester', 'Reviewer'], L: ['BA', 'Explorer', 'Architect', 'Dev', 'Tester', 'Reviewer'] };
+  for (const [lane, roles] of Object.entries(lanes)) {
+    const m = t.match(new RegExp(String.raw`### Lane ${lane}\n([\s\S]*?)(?=\n###|\n\n[A-Z]|$)`));
+    assert.ok(m, `lane ${lane} block`);
+    const rows = m[1].split('\n').filter((l) => l.startsWith('|')).slice(2).map((l) => l.split('|').map((c) => c.trim()));
+    assert.deepStrictEqual(rows.map((r) => r[1]), roles, `lane ${lane} roles`);
+    for (const r of rows) {
+      assert.match(r[2], /^\d+K$/, `${lane} ${r[1]} budget`);
+      assert.match(r[3], /^\d+-\d+/, `${lane} ${r[1]} dispatch count`);
+      assert.ok(/native|estimate/.test(r[4]), `${lane} ${r[1]} basis`);
+      assert.ok(!/stand-in|\b(65|95|98|72)K/.test(r[4]), `${lane} ${r[1]} basis not a stand-in`);
+    }
+  }
+  assert.ok(/task notification/.test(t) && t.includes('`/usage` is not available to subagents') && /Rerun check/.test(t));
+});
+
+test('SM skill logs tokens per dispatch and flags OVER BUDGET', () => {
+  const sm = fs.readFileSync(path.join(root, 'sm', 'skills', 'sm', 'SKILL.md'), 'utf8');
+  for (const w of ['<role> round <k> <tokens>K', 'task notification', 'OVER BUDGET', 'step 9 report', "<this skill's base directory>/../../../README.md"]) assert.ok(sm.includes(w), w);
+});
+
+test('architect files stay under the deliberate 9432-char budget (base size)', () => {
+  const dir = path.join(root, 'architect');
+  const files = [path.join(dir, 'agent.md'), ...fs.readdirSync(path.join(dir, 'ref')).map((f) => path.join(dir, 'ref', f))];
+  const total = files.reduce((n, f) => n + fs.readFileSync(f, 'utf8').length, 0);
+  assert.ok(total < 9432, `combined ${total}`);
+});

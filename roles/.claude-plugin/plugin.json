@@ -1,6 +1,6 @@
 {
   "name": "roles",
-  "version": "0.4.6",
+  "version": "0.4.7",
   "description": "Scrum role harness: /sm orchestrator with role subagents. One folder per role.",
   "author": { "name": "funtastian" },
   "agents": ["./dev/agent.md", "./reviewer/agent.md", "./ba/agent.md", "./tester/agent.md", "./explorer/agent.md", "./architect/agent.md"],
