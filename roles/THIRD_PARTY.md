@@ -1,0 +1,9 @@
+# Third-party material
+
+Role reference files adapt (trim and rewrite) parts of these projects. Each adapted file names its source in a comment on its first line. The license texts are in `licenses/`.
+
+| Source | License | Used in |
+|---|---|---|
+| [mattpocock/skills](https://github.com/mattpocock/skills): tdd, diagnosing-bugs, code-review | MIT, (c) 2026 Matt Pocock (`licenses/mattpocock-skills.MIT.txt`) | `dev/ref/tdd.md`, `dev/ref/diagnosing-bugs.md`, `reviewer/ref/review.md` |
+| [anthropics/claude-plugins-official](https://github.com/anthropics/claude-plugins-official): feature-dev code-reviewer | Apache-2.0, Anthropic (`licenses/anthropic-claude-plugins-official.Apache-2.0.txt`) | `reviewer/ref/review.md` (confidence scale). Modified: condensed and merged with other sources. |
+| [obra/superpowers](https://github.com/obra/superpowers): verification-before-completion | MIT, (c) 2025 Jesse Vincent (`licenses/superpowers.MIT.txt`) | `reviewer/ref/review.md`, `sm/skills/sm/SKILL.md` (evidence rule) |
