@@ -265,8 +265,94 @@ function maskBash(cmd) {
   return out.join('');
 }
 
+// PowerShell has no nested parsing in what we support: $( ), parentheses, braces, @( ), @{ } and <# #> are unsupported.
 function maskPowerShell(cmd) {
-  return null;
+  const bail = () => { throw new Error('unsupported'); };
+  if (/[‘-„]/.test(cmd)) bail(); // PowerShell treats these as quotes; not modelled
+  const n = cmd.length;
+  const out = [];
+  let i = 0;
+  let words = [];
+  let cur = null;
+  const word = () => cur || (cur = { lit: '', val: '', dollar: false });
+  const addVal = (s) => { if (cur.val.length < VAL_LEN) cur.val += s.slice(0, VAL_LEN - cur.val.length); };
+  const addLit = (s) => { if (cur.lit !== null) { cur.lit += s; if (cur.lit.length > 24) cur.lit = null; } };
+  const multi = (w) => { const l = w.lit === null ? null : w.lit.toLowerCase(); return l === 'git' || l === 'gh'; };
+  const endWord = () => {
+    if (!cur) return;
+    words.push(cur);
+    cur = null;
+    if (words.length === 1 && !multi(words[0]) && !isTextCommand(words, 'ps')) bail(); // fast exit
+  };
+  const endSeg = () => {
+    endWord();
+    if (words.length && !isTextCommand(words, 'ps')) bail();
+    words = [];
+  };
+
+  while (i < n) {
+    const c = cmd[i];
+    if (c === ' ' || c === '\t') { endWord(); out.push(c); i++; continue; }
+    if (c === '\n' || c === '\r' || c === ';') { endSeg(); out.push(c); i++; continue; }
+    if (c === '|') { endSeg(); const k = cmd[i + 1] === '|' ? 2 : 1; out.push(cmd.slice(i, i + k)); i += k; continue; }
+    if (c === '&') {
+      if (cmd[i + 1] === '&') { endSeg(); out.push('&&'); i += 2; continue; }
+      if (cur && cmd[i - 1] === '>') { out.push(c); i++; continue; } // 2>&1
+      bail(); // call operator or background: whatever follows runs
+    }
+    if (c === '(' || c === ')' || c === '{' || c === '}' || c === '<') bail();
+    if (c === '>') {
+      if (cur && cur.lit !== null && /^[0-9]+$/.test(cur.lit)) cur.lit = null;
+      else { endWord(); word(); cur.lit = null; }
+      let op = c; i++;
+      if (cmd[i] === '>') { op += '>'; i++; }
+      out.push(op);
+      if (cmd[i] === '&') { out.push('&'); i++; }
+      endWord();
+      continue;
+    }
+    if (c === '#' && !cur) { // comment: kept in the residual
+      let e = cmd.indexOf('\n', i); if (e < 0) e = n;
+      out.push(cmd.slice(i, e)); i = e; continue;
+    }
+    if (c === '-' && cmd.startsWith('--%', i)) bail();
+    if ((c === '$' || c === '@') && (cmd[i + 1] === '(' || cmd[i + 1] === '{')) bail();
+    if (c === '@' && (cmd[i + 1] === "'" || cmd[i + 1] === '"')) bail(); // here-strings: added in a later step
+    if (c === "'" || c === '"') {
+      if (cur) bail(); // a quote inside a bare word: not modelled
+      word(); cur.lit = null;
+      let j = i + 1;
+      if (c === "'") {
+        for (;;) {
+          const e = cmd.indexOf("'", j);
+          if (e < 0) bail();
+          if (cmd[e + 1] === "'") { j = e + 2; continue; }
+          j = e; break;
+        }
+      } else {
+        for (;;) {
+          if (j >= n) bail();
+          const d = cmd[j];
+          if (d === '`') { j += 2; continue; }
+          if (d === '"') { if (cmd[j + 1] === '"') { j += 2; continue; } break; }
+          if (d === '$' && (cmd[j + 1] === '(' || cmd[j + 1] === '{')) bail();
+          j++;
+        }
+      }
+      addVal(cmd.slice(i + 1, i + 1 + VAL_LEN));
+      out.push(c + c); i = j + 1; continue;
+    }
+    word();
+    if (c === '`') {
+      cur.lit = null;
+      if (i + 1 < n) { addVal(cmd[i + 1]); out.push(c, cmd[i + 1]); i += 2; } else { out.push(c); i++; }
+      continue;
+    }
+    if (c === '$') { if (cur.val === '') cur.dollar = true; cur.lit = null; } else if (c === '=') cur.lit = null; else addLit(c);
+    addVal(c); out.push(c); i++;
+  }
+  endSeg();
+  return out.join('');
 }
 
 let raw = '';

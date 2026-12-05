@@ -166,4 +166,32 @@ table('deny', [
   'echo "$(' .repeat(25) + 'x' + ')"'.repeat(25) + ' ; rm -rf /',
 ]);
 
+// ---- PowerShell quoting
+table('allow', [
+  "Write-Output 'Remove-Item -Recurse -Force C:\\'",
+  'Write-Host "Clear-Disk is dangerous"',
+  'Select-String -Pattern "Format-Volume" notes.md',
+  "Write-Output '$(Format-Volume -DriveLetter D)'",
+  'WRITE-OUTPUT "Clear-Disk -Number 1"',
+  "Write-Output 'it''s Clear-Disk -Number 1'",
+  'Write-Output "say ""Clear-Disk -Number 1"" now"',
+  'Write-Output "a`" Clear-Disk -Number 1" 2>&1',
+], 'PowerShell');
+table('deny', [
+  "Write-Output 'abc\u2019 ; Clear-Disk -Number 1 ; Write-Output 'x\u2019 'y'",
+  '$x = Write-Output "Clear-Disk -Number 1"; iex $x',
+  "Write-Output a'b ; Clear-Disk -Number 1 ; Write-Output 'c",
+  "Write-Output x <# ' #> ; Clear-Disk -Number 1 ; Write-Output '",
+  'Write-Output "x" & Clear-Disk -Number 1 "y"',
+  'Write-Output "x" # \'\nClear-Disk -Number 1\nWrite-Output \'y',
+  'Write-Output "x"; Clear-Disk -Number 1',
+  'Write-Output "$(Clear-Disk -Number 1)"',
+  'Write-Output "${env:x}" ; Clear-Disk -Number 1',
+  'Write-Output (Clear-Disk -Number 1) "x"',
+  'Write-Output @(Clear-Disk -Number 1) "x"',
+  'Write-Output "x" "unterminated ; Clear-Disk -Number 1',
+  'Write-Output "x"--% ; Clear-Disk -Number 1',
+  'Write-Output "a" | iex "Clear-Disk -Number 1"',
+], 'PowerShell');
+
 // END
