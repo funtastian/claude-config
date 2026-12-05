@@ -41,7 +41,7 @@ T0=$(date +%s); PC=$(printf '{"prompt":"make it better","transcript_path":""}' |
 [ -n "$PC" ] && ok "prompt-check.js nudges on 'make it better' ($(( $(date +%s) - T0 ))s)" || bad "prompt-check.js printed nothing ($(( $(date +%s) - T0 ))s): nested claude -p may not work here"
 
 echo "== hooks inside a real nested session (debug log)"
-L=$(mktemp); timeout 120 claude -p "reply ok" --model haiku --no-session-persistence --debug-file "$L" >/dev/null 2>&1
+L=$(mktemp); timeout 120 claude -p "reply ok" --model claude-haiku-5-5 --no-session-persistence --debug-file "$L" >/dev/null 2>&1
 echo "  nested claude exit: $?"
 grep -E "Hooks: .*finished with status|provided additionalContext" "$L" | sed -E 's/^[^ ]+ \[DEBUG\] //' | cut -c1-170 | sed 's/^/  /' | head -14
 grep -ciE "hook" "$L" | sed 's/^/  hook-related debug lines: /'
