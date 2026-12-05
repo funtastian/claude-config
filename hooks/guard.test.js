@@ -238,3 +238,11 @@ sameAsk('git -C ../repo push -f origin feature', 'git push -f origin feature');
 sameAsk('git -C ../repo reset --hard', 'git reset --hard');
 sameAsk('git -C ../repo reset --hard HEAD~1', 'git reset --hard');
 table('ask', ['git -C status reset --hard', 'git status && git -C ../repo reset --hard']);
+sameAsk('git -c core.editor=vim push --force origin feature', 'git push --force origin feature');
+sameAsk('git -c user.name=x reset --hard', 'git reset --hard');
+table('ask', [
+  'git --git-dir=../repo/.git push -f origin feature', 'git --git-dir ../repo/.git push -f origin feature', 'git --git-dir=../repo/.git reset --hard',
+  'git --work-tree=../repo reset --hard', 'git --work-tree ../repo reset --hard', 'git --work-tree=../repo push --force origin feature',
+  'git --no-pager push --force origin feature', 'git --no-pager reset --hard',
+  'git --no-pager -C "../my repo" -c core.pager=less --git-dir=.git --work-tree=. push -f origin feature',
+]);
