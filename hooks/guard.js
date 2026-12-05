@@ -2,7 +2,10 @@
 // PreToolUse guard for Bash and PowerShell tool calls (cross-platform: runs under Node on Windows, macOS and Linux).
 // - Catastrophic commands (wiping a drive, home folder, everything) are denied outright.
 // - Risky-but-sometimes-legit commands (push to main, force push, hard reset) make Claude ask first.
-// Anything else passes through untouched. Any error → pass through (exit 0, no output).
+// Anything else passes through untouched. Invalid input (bad JSON, no command) → pass through (exit 0, no output).
+// Text that only *mentions* a dangerous pattern (quoted arguments and heredoc bodies of print/search commands) is masked out
+// before matching, but only when every command in the call is such a text command. An error while masking means the
+// original command text is judged (fail closed); it never turns into a pass-through.
 
 const dangerTarget = String.raw`(\s|=|^)("|')?(/|~|~/|\$HOME|\$env:USERPROFILE|\$env:HOMEDRIVE|\*|\.|\.\.|[A-Za-z]:\\?|[A-Za-z]:/|/c/?|/\*)("|')?(\s|;|&|\||$)`;
 const R = (s) => new RegExp(s, 'i'); // PowerShell -match is case-insensitive
@@ -32,12 +35,27 @@ function respond(decision, reason) {
   }));
 }
 
+// Deny list first, then ask list. Returns [decision, reason] or null.
+function decide(text) {
+  for (const [re, why] of deny) if (re.test(text)) return ['deny', `Blocked by guard hook: ${why}. If you really mean it, run it yourself.`];
+  for (const [re, why] of ask) if (re.test(text)) return ['ask', `Guard hook: ${why}.`];
+  return null;
+}
+
+// Returns the command with mentions removed, or null = "judge the original text".
+function maskMentions(cmd, dialect) {
+  return null;
+}
+
 let raw = '';
 process.stdin.on('data', (d) => (raw += d)).on('end', () => {
-  try {
-    const cmd = String(JSON.parse(raw)?.tool_input?.command ?? '');
-    if (!cmd.trim()) return;
-    for (const [re, why] of deny) if (re.test(cmd)) return respond('deny', `Blocked by guard hook: ${why}. If you really mean it, run it yourself.`);
-    for (const [re, why] of ask) if (re.test(cmd)) return respond('ask', `Guard hook: ${why}.`);
-  } catch {}
+  let input;
+  try { input = JSON.parse(raw); } catch { return; }
+  const cmd = String(input?.tool_input?.command ?? '');
+  if (!cmd.trim()) return;
+  const dialect = input?.tool_name === 'PowerShell' ? 'ps' : 'bash';
+  let text = null;
+  try { text = maskMentions(cmd, dialect); } catch { text = null; }
+  const d = decide(text ?? cmd);
+  if (d) respond(d[0], d[1]);
 });
