@@ -40,7 +40,7 @@ function main(raw) {
   const prev = lastAssistantText(input.transcript_path);
   const user = `PREVIOUS AGENT MESSAGE:\n${prev || '(none)'}\n\nUSER MESSAGE:\n${prompt}`;
   const r = spawnSync('claude', [
-    '-p', '--model', 'haiku', '--system-prompt', SYSTEM, '--tools', '',
+    '-p', '--model', 'claude-haiku-5-5', '--system-prompt', SYSTEM, '--tools', '',
     '--setting-sources', '', '--strict-mcp-config', '--disable-slash-commands', '--no-session-persistence',
   ], {
     input: user, encoding: 'utf8', timeout: 25000,
