@@ -14,3 +14,8 @@ Not verified: AC1, AC2, AC5-AC9 need a live run on a throwaway repo (SM, after m
 none (plugin version not bumped, as instructed)
 ## Out of scope
 - Max-iterations cannot trigger a summary, since the SM cannot know it is the last pass; user reads work/unattended-run.md.
+
+## Review round 2
+- [Important] run file in tracked `work/`, never cleared → fixed: now `$(git rev-parse --git-common-dir)/unattended-run.md` (untracked); rule: a pass finding it older than 24 h deletes it first, the summary pass deletes it afterwards (SKILL.md, README.md).
+- [Important] growth.js counted non-starts → fixed: only non-meta, non-compact-summary, non-task-notification user entries starting with `/roles:sm`, `<command-name>/roles:sm` or `Stop hook feedback:` (containing `/roles:sm`); 2 new tests. Verification: `node --test roles` → 51 pass, 0 fail.
+- Minor (README answered items, BACKLOG EMPTY pointer) → fixed. BA `MODE: revise` unattended outcome → not changed (unreachable today).
