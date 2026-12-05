@@ -235,3 +235,6 @@ const sameAsk = (withOptions, without) => test(`ask, same reason as plain form: 
 });
 sameAsk('git -C ../repo push --force origin feature', 'git push --force origin feature');
 sameAsk('git -C ../repo push -f origin feature', 'git push -f origin feature');
+sameAsk('git -C ../repo reset --hard', 'git reset --hard');
+sameAsk('git -C ../repo reset --hard HEAD~1', 'git reset --hard');
+table('ask', ['git -C status reset --hard', 'git status && git -C ../repo reset --hard']);
