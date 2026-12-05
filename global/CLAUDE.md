@@ -5,7 +5,7 @@
 - Don't re-read a file you just wrote or edited, and don't re-derive facts already established in the conversation.
 - Broad, many-file searches go to an Explore subagent, so only its conclusion enters the main context.
 - Keep command output short: filter with flags, `head`, or `Select-Object -First`; avoid dumping logs, lockfiles, or build output.
-- Keep durable knowledge in files (CLAUDE.md, BACKLOG.md, memory) instead of repeating it in chat.
+- Keep durable knowledge in files (CLAUDE.md, GitHub issues, memory) instead of repeating it in chat.
 - Never skip reading something that's needed to be correct. Lean context means no waste, not guessing.
 
 ## Model: recommend the cheapest one that fits
@@ -42,8 +42,13 @@ Anthropic's AI Fluency 4Ds, applied to the user (help them do each one well) and
   - Before anything hard to undo or outward-facing (delete, overwrite, push, publish, send, spend), confirm unless that exact action is already authorized. Back up config before overwriting it.
   - No secrets in public repos or published pages. Scan before publishing.
 
-## Planning: backlog with minimal features
-When planning any feature or project (plan mode, "plan this", "how should we build…"), use the `backlog-planner` skill: break the work into the smallest shippable features, MVP first, and record them in `BACKLOG.md` in the project root. Implement one backlog item at a time.
+## Roles: every work request starts with `/roles:sm`
+- **In a git repo, any work request** (feature, bug, change, "plan this", "fix that") starts by invoking the `roles:sm` skill with the issue number or the user's words. The SM picks the lane, files the issue and runs the roles; follow it, and don't plan or code outside it. This overrides any other skill that says to go first, including superpowers' brainstorming, writing-plans and executing-plans.
+- **Skip the SM** for plain questions, and in folders that aren't git repos; answer or act directly there.
+- **No sidework:** anything outside the current item becomes a new issue, never a fix in passing.
+- **Backlog = GitHub issues** (labels: type, `sev:`, `prio:`, status; `Blocked by #n` in the body). Use `gh api` (REST): cloud sessions block GraphQL.
+- **Unattended runs:** `/ralph-loop` around the SM with `--max-iterations` and a `--completion-promise`; never for open-ended work.
+- Outside the roles, still: UI and visual design → `frontend-design`; library or API docs → context7 before answering from memory; research → `mattpocock-skills:research`.
 
 ## Recommend setup improvements and offer to implement them
 Whenever a skill, hook, MCP server, subagent, plugin, setting or CLAUDE.md rule would improve the task at hand, or a friction that keeps coming back (the same manual step twice, a repeated correction), recommend it:
@@ -52,12 +57,3 @@ Whenever a skill, hook, MCP server, subagent, plugin, setting or CLAUDE.md rule 
 - This covers things already installed but unused, things not yet installed (official plugin directory via `/plugin`), and things that don't exist yet (offer to create them). Only name things you know exist; never invent names.
 - Never install or change config without a yes. Don't repeat an offer the user declined.
 - For a full audit, run `claude-code-setup:claude-automation-recommender` or `hookify:conversation-analyzer`, only when asked or when the same friction has shown up twice.
-
-## Preferred workflows: superpowers, grilling, goal, ralph-loop
-Use these whenever they fit:
-- **When to skip grilling, /goal and ralph-loop**: the request is a plain question, or the change is obvious and small: one file, no new behavior to design (a typo, a rename, a config value, a bug whose fix is clear). **Use them when** there's a design choice to make, more than one file changes, or the user says "grill me" / "/goal" / "ralph".
-- **One skill per job** (when plugins overlap, use this one): debugging → `superpowers:systematic-debugging`; tests/TDD → `superpowers:test-driven-development`; stress-testing ideas → `mattpocock-skills:grilling`; research → `mattpocock-skills:research`; reviewing finished work before commit/merge → `/pr-review-toolkit:review-pr` (its agents); UI and visual design → `frontend-design`; library/API docs → context7 tools before answering from memory.
-- **superpowers**: check the `superpowers:*` skills before acting and use any that apply, for example `brainstorming` before creative work, `writing-plans` / `executing-plans` for multi-step work, `test-driven-development` when implementing, `systematic-debugging` for bugs, and `verification-before-completion` before claiming anything is done. They work alongside the skills below. If a superpowers skill conflicts with an instruction in this file, this file wins.
-- **grilling**: before planning or building any new feature, project, or design decision, run `mattpocock-skills:grilling` to stress-test it (the user may still say "grillme"; that means this skill), and do this before `backlog-planner`. Skip it for trivial edits and plain questions.
-- **goal**: at the start of any multi-step task, set an explicit goal with `/goal`, including a clear "done" condition.
-- **ralph-loop**: for well-defined tasks with a checkable finish (tests pass, build is green, a backlog item is complete), run them in `/ralph-loop` with `--max-iterations` and a `--completion-promise`. Don't use it for open-ended or exploratory work.
