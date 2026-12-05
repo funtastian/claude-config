@@ -1,29 +1,32 @@
 # Review #9
-VERDICT: changes-requested
+VERDICT: approve
 ## Checks
+Round 4 has a narrow scope: the single Important finding from round 3 (ralph-loop `isMeta` re-feeds), plus a full regression run.
 - `node --test roles` → 52 pass, 0 fail
 - lint / build → none in project (no package.json)
-- `git status --short` in the worktree → clean; no `unattended-run.md` in the git common dir
-- `node growth.js` on the 2 real typed-`/roles:sm` transcripts (`~/.claude/projects/C--Users-Kontrabastian-Documents-projects-claude-config/3d5bca2d-....jsonl`, `72a2b329-....jsonl`) → `item 1: 51278` and `item 1: 50895` (round 2: `[]`). Round-2 finding 1 is fixed for typed commands
-- real ralph-loop re-feed entries (grep `Stop hook feedback` over `~/.claude/projects/*/*.jsonl`: 3 sessions, lines 141, 5428, 12510) → every one is `{"type":"user","isMeta":true,"message":{"content":"Stop hook feedback:\n\n<prompt>"}}`
-- ralph-loop `hooks/stop-hook.sh:180-187` → re-feeds the prompt as `"decision":"block","reason":$prompt`, which the transcript stores as that isMeta entry
-- `itemStarts` on a real-format 3-pass ralph run (non-meta `<command-name>/ralph-loop:ralph-loop</command-name>` with args `"/roles:sm next unattended"`, then 2 isMeta `Stop hook feedback:\n\n/roles:sm next unattended` entries, each followed by an assistant usage of 100/200/300) → `[ 100 ]`
+- `git status --short` in the worktree → clean
+- Red check: growth.test.js at HEAD run against growth.js from 765c984 (before the fix) → 6 pass, 1 fail ("a ralph pass counts once: stop-hook feedback then meta re-invocation"). The changed fixture fails without the fix and passes with it
+- Real re-feed entries (read only, `~/.claude/projects/C--Users-Kontrabastian-Documents-projects/` 320654eb line 141, 3903a349 line 5428, 52ff71e0 line 12510) → all are `type: user`, `isMeta: true`, string content `"Stop hook feedback:\n\n<prompt>"`. The new fixture uses this exact shape
+- `itemStarts` on those real entries:
+  - as they are (their prompts are not `/roles:sm`) → `[]`, so they are correctly not starts
+  - the same real entry with its prompt changed to `/roles:sm next unattended`, inside its real surrounding lines → one start each (102163, 102163, 93866). Before the fix (765c984) → `[]`
+  - a 3-pass run (ralph command with `/roles:sm` args, then 2 real-shape re-feeds; usage 100/200/300) → `[100,200,300]`. Before the fix → `[100]`
+- Other isMeta entries (`(Re-invocation of /roles:sm ...)`, an isMeta skill body that mentions `/roles:sm`) → `[]`, so they stay excluded
+- `node growth.js` on the 2 real typed-`/roles:sm` transcripts (claude-config 3d5bca2d, 72a2b329) → `item 1: 51278` and `item 1: 50895`, the same as round 3, so no regression
 ## Spec
-- Round 2 finding 1 (typed `/roles:sm` and first ralph pass not counted) → met: growth.js:23-25; growth.test.js new "real transcript format" test; verified on 2 real transcripts
-- Round 2 finding 2 (promise must be the last text) → met: SKILL.md:27,30 read and delete the run file first, then print the summary and `<promise>BACKLOG EMPTY</promise>` with no tool call or text after it
-- Round 2 Minor "older than 24 h" → met (SKILL.md:27 "last modified more than 24 h ago")
-- AC3 every ask point states its unattended outcome → met (unchanged; structure.test.js)
-- AC4 attended asks unchanged → met
-- AC5 end-of-run list → met in the instructions (SKILL.md:30-36); live check by the SM after merge
-- AC8 tool for input tokens per item → wrong: ralph passes 2..N are not counted (see Findings)
-- AC10 README → met (README.md:18)
-- AC1, AC2, AC6, AC7, AC9 (live run) → not checked here; the SM checks them after merge
-- No unrequested scope → met
+- Round 3 finding: isMeta `Stop hook feedback:` re-feeds that contain `/roles:sm` count as item starts → met (growth.js:22, verified against real entries above)
+- Other isMeta entries stay excluded → met (growth.js:22 returns false for any isMeta entry that does not start with `Stop hook feedback:`; test at growth.test.js:39 and the checks above)
+- Fixture uses the real shape → met (growth.test.js:52 is now `isMeta: true`, `'Stop hook feedback:\n\n/roles:sm next unattended'`)
+- Round 3 Minor about the stale comment → met (growth.js:16-18 updated)
+- AC8 tool for input tokens per item → met for unattended ralph runs (3-pass check above)
+- Other ACs → unchanged since round 3 (AC3, AC4, AC5 instructions, AC10 met; AC1, AC2, AC6, AC7, AC9 are live checks for the SM after merge)
+- No unrequested scope → met (the diff touches only growth.js, growth.test.js and implement.md)
 ## Findings
-- [Important] roles/sm/skills/sm/scripts/growth.js:19 returns false for every `isMeta` entry before the `Stop hook feedback:` rule at :26 is reached. Real ralph-loop re-feeds are stored with `isMeta: true` (3 of 3 real transcripts), so that rule never fires. Every pass after the first is dropped: a real-format 3-pass ralph run gives `[ 100 ]` and "need at least 2 items for a growth verdict". The unattended run's AC8 measurement therefore fails exactly where it is needed. Round 2's code had the same problem, and it went unseen because the fixture at growth.test.js:52 builds `Stop hook feedback:` as a non-meta entry, which is a made-up format → Before the isMeta exclusion, accept an `isMeta` user entry whose text starts with `Stop hook feedback:` and contains `/roles:sm`. Keep excluding other isMeta entries such as `(Re-invocation of /roles:sm ...)`. Change the fixture to the real shape `raw({ type: 'user', isMeta: true, message: { content: 'Stop hook feedback:\n\n/roles:sm next unattended' } })`, and add a test for a ralph command followed by 2 meta stop-hook re-feeds that expects 3 starts (confidence 90)
+- none
 ## Minor
-- roles/sm/skills/sm/scripts/growth.js:16-17 the comment "isMeta notes ... are not starts" will be wrong once the fix above lands; update it together with the code
-- roles/sm/skills/sm/SKILL.md BA `MODE: revise` returning `questions` still has no unattended outcome (carried over; unreachable today because M/L park at the checkpoint)
-- growth.js does not count SM starts that the model triggers through the Skill tool (an assistant `Skill` tool_use with `skill: "roles:sm"`, for example in the current SM session at line 1568 and line 2027). README.md:18 presents growth.js as the general measure. Unattended runs are unaffected once the finding above is fixed
+- roles/sm/skills/sm/scripts/growth.test.js: round 3 also suggested a test with a ralph command followed by 2 isMeta re-feeds that expects 3 starts. It was not added. The fix is covered by the changed fixture and checked by hand above (`[100,200,300]`), so a regression test for multiple passes would still help
+- roles/sm/skills/sm/scripts/growth.js:28 the non-meta `Stop hook feedback:` branch now matches only a made-up format, because real re-feeds are always isMeta. It does no harm, but it could be removed
+- roles/sm/skills/sm/SKILL.md: BA `MODE: revise` returning `questions` still has no unattended outcome. Carried over from round 3; unreachable today because M/L items park at the checkpoint
+- growth.js does not count SM starts that the model triggers through the Skill tool. Carried over from round 3; this does not affect unattended runs
 ## Out of scope
 - none

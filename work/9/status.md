@@ -4,3 +4,4 @@ log:
 - 2026-12-05 started
 - 2026-12-05 review round 1: changes-requested (2 important); dev round 2
 - 2026-12-05 review round 2: changes-requested (2 important); round 3 by user's standing approval (finish everything)
+- 2026-12-05 reviewer approved; shipped
