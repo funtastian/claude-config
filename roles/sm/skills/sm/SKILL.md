@@ -1,6 +1,6 @@
 ---
 name: sm
-description: Scrum Master orchestrator. Runs a GitHub issue through the role pipeline (Dev, Reviewer, more to come) in its own worktree and stops at the merge. Use when the user types /sm, says "work on #12" or "run the backlog", or asks for a feature, bug fix or multi-file change in a repo with a GitHub remote.
+description: Scrum Master orchestrator. Runs a GitHub issue through the role pipeline (Dev, Tester, Reviewer, more to come) in its own worktree and stops at the merge. Use when the user types /sm, says "work on #12" or "run the backlog", or asks for a feature, bug fix or multi-file change in a repo with a GitHub remote.
 argument-hint: "#<issue> | next"
 ---
 
@@ -40,7 +40,7 @@ State it in one line with the reason; the user may override, so don't wait for a
 - **XS**: one obvious edit (typo, config value, one line). You do it yourself, then step 7 without a Reviewer.
 - **S**: clear expected behavior, small surface (about 3 files or fewer), no data model or API change, no open business question. Dev → Reviewer.
   Never S: security-sensitive logic (guards, auth, permissions, parsing untrusted input), or a change that must keep every existing behavior of a large rule set. Those need a design first (lane L).
-- **M / L**: anything bigger or unclear. Do step 3 (setup) first, then step 2b (BA). Lane M: BA → checkpoint → Dev → Reviewer (steps 4–6; the Tester joins in #6). Lane L keeps the bridge until the Architect exists (#7): after the BA's plan.md, you add the approach (key decision and its trade-off) and ordered tasks with the files they touch to plan.md, commit it, then checkpoint → Dev → Reviewer.
+- **M / L**: anything bigger or unclear. Do step 3 (setup) first, then step 2b (BA). Lane M: BA → checkpoint → Dev → Tester → Reviewer (steps 4–6). Lane L keeps the bridge until the Architect exists (#7): after the BA's plan.md, you add the approach (key decision and its trade-off) and ordered tasks with the files they touch to plan.md, commit it, then checkpoint → Dev → Tester → Reviewer.
 
 ## 2b. BA (lanes M and L)
 Spawn `roles:ba` with:
@@ -72,12 +72,17 @@ Spawn `roles:dev` with this prompt, filled in:
 ISSUE: #<n> (spec: <WT>/work/<n>/issue.md)
 WORKTREE: <WT>
 BASE: <sha>
-ROUND: <1|2>   REVIEW: <path to review.md for round 2, else none>
+ROUND: <1|2>   REVIEW: <path to review.md or test.md for round 2, else none>
 ANSWERS: <user answers to earlier questions, else none>
 ```
 Then verify: `git -C <WT> log --oneline <base>..HEAD` shows commits, `git -C <WT> status --short` is empty, and `work/<n>/implement.md` exists.
 - `STATUS: blocked` with questions: ask the user (numbered, your recommended answer each), then dispatch again with ANSWERS.
 - `STATUS: handback` (3 failed fixes or the spec is wrong): label `needs-you`, comment the reason, stop.
+
+## 4b. Tester (lanes M and L)
+Spawn `roles:tester` with the same ISSUE, WORKTREE and BASE as Dev (no ROUND). Note Dev's `HEAD` sha first. Afterwards `git -C <WT> diff --name-status <that sha>..HEAD` must show only test files and `work/<n>/test.md`: revert anything else and note it in status.md. Commit test.md if uncommitted: `test: #<n> round <k>`.
+- `STATUS: fail`: back to step 4, round 2 with `REVIEW: work/<n>/test.md`. This shares the 2-round budget with the Reviewer; `fail` after round 2: label `needs-you`, comment the failing tests, stop.
+- `STATUS: pass`: step 5.
 
 ## 5. Reviewer
 Spawn `roles:reviewer` with:
@@ -94,7 +99,7 @@ Then `git -C <WT> status --short` must show only `work/<n>/review.md`. Revert an
 ## 6. Hand over for merge
 - If the item changed anything under `roles/`, bump the patch version in `roles/.claude-plugin/plugin.json` in the item branch before pushing.
 - `git -C <WT> push -u origin <branch>`. Never push to the default branch, never force.
-- Open the PR (REST, see top), title = issue title. Body: a 3-line summary from implement.md, the verdict line from review.md, links to both files, `Closes #<n>`. Write the body with your commit-pr-writer conventions if available.
+- Open the PR (REST, see top), title = issue title. Body: a 3-line summary from implement.md, the verdict line from review.md, links to implement.md, test.md (if present) and review.md, `Closes #<n>`. Write the body with your commit-pr-writer conventions if available.
 - Labels: remove `in-progress`, add `needs-you` (waiting for merge). Comment the PR link on the issue.
 - Merging is the user's call. Never merge.
 
@@ -102,7 +107,7 @@ Then `git -C <WT> status --short` must show only `work/<n>/review.md`. Revert an
 Same setup (step 3), make the edit, run the project's relevant check, commit, then step 6 with `Lane XS, no review` in the PR body.
 
 ## 8. File findings
-Collect the `## Out of scope` sections of implement.md and review.md. For each finding:
+Collect the `## Out of scope` sections of implement.md, test.md (if present) and review.md. For each finding:
 - Search open issues for 3–5 key words of the finding. If a match exists, comment `Seen again while working on #<n>: <one line>` on it instead.
 - Else create an issue with a clear title, the finding, `Found while working on #<n>.`, and labels: `bug` + `sev:<1-3>` for defects, otherwise `chore`; plus `prio:3` and `ready`.
 No asking: filing issues is pre-approved.

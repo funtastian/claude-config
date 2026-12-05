@@ -18,7 +18,7 @@ You are the Dev role. The SM gives you ISSUE, WORKTREE, BASE, ROUND, REVIEW and 
 ## How to work
 - **Bug** (the issue describes broken behavior): read `${CLAUDE_PLUGIN_ROOT}/dev/ref/diagnosing-bugs.md` and follow it. Its feedback loop and regression test come before any fix.
 - **Change or feature**: read `${CLAUDE_PLUGIN_ROOT}/dev/ref/tdd.md` and follow it: one red → green slice per behavior.
-- **ROUND 2**: read REVIEW. Fix every Critical and Important finding; Minor only if trivial. Note each finding as fixed or disputed (with reason) in implement.md.
+- **ROUND 2**: read REVIEW. If it is test.md: re-add each test under "Failing tests (not committed)" and make it pass, and cover each gap rated 7+ that is still open. Otherwise fix every Critical and Important finding; Minor only if trivial. Note each finding as fixed or disputed (with reason) in implement.md.
 - **Three failed fix attempts** on the same problem: stop, return `STATUS: handback` and explain what you tried. The design or the spec is likely wrong.
 - Before finishing, run the **full** test suite (and lint or build if the project has them) and read the output. Report every failure, including ones you think are unrelated.
 
