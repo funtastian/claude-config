@@ -218,3 +218,45 @@ test('SM skill forbids general-purpose stand-ins', () => {
   const sm = fs.readFileSync(path.join(root, 'sm', 'skills', 'sm', 'SKILL.md'), 'utf8');
   assert.match(sm, /never dispatch `general-purpose`/i);
 });
+
+test('plugin lists the po agent', () => {
+  assert.ok(plugin.agents.includes('./po/agent.md'));
+});
+
+test('po frontmatter, modes, checklist and return block', () => {
+  const file = path.join(root, 'po', 'agent.md');
+  const fm = frontmatter(file);
+  assert.strictEqual(fm.name, 'po');
+  assert.strictEqual(fm.model, 'sonnet');
+  assert.strictEqual(fm.effort, 'medium');
+  assert.strictEqual(fm.tools, 'Read, Grep, Glob, Bash, Write');
+  assert.strictEqual(fm.omitClaudeMd, 'true');
+  const text = fs.readFileSync(file, 'utf8');
+  for (const w of ['`slice`', '`triage`', '`bootstrap`', 'Ready checklist', 'STATUS: done | blocked', 'MODE:', 'CREATED:', 'NOT READY:', 'FINDINGS:', 'scan.js', 'backlog.js', 'labels.js', 'private=true', 'No sidework', 'never public']) {
+    assert.ok(text.includes(w), w);
+  }
+  assert.ok(text.indexOf('scan.js') < text.indexOf('private=true'), 'scan before repo creation');
+});
+
+test('po ref files exist, carry attribution and stay short', () => {
+  for (const f of ['slice.md', 'triage.md']) {
+    const p = path.join(root, 'po', 'ref', f);
+    assert.ok(fs.existsSync(p), f);
+    const t = fs.readFileSync(p, 'utf8');
+    assert.ok(t.split('\n')[0].startsWith('<!-- Adapted from mattpocock/skills'), `${f}: attribution on line 1`);
+    assert.ok(t.split(/\s+/).length < 1500, `${f}: under 1,500 words`);
+  }
+  assert.ok(fs.existsSync(path.join(root, 'po', 'ref', 'ready.md')));
+});
+
+test('SM dispatches the PO for bootstrap, slice and triage', () => {
+  const sm = fs.readFileSync(path.join(root, 'sm', 'skills', 'sm', 'SKILL.md'), 'utf8');
+  assert.ok(sm.includes('roles:po'));
+  for (const w of ['bootstrap', 'slice', 'triage']) assert.ok(sm.includes(`MODE: ${w}`), w);
+  assert.ok(!sm.includes('repo bootstrap is not built yet'));
+});
+
+test('third-party attribution for po sources', () => {
+  const tp = fs.readFileSync(path.join(root, 'THIRD_PARTY.md'), 'utf8');
+  for (const w of ['to-tickets', 'triage', 'po/ref/slice.md', 'po/ref/triage.md']) assert.ok(tp.includes(w), w);
+});
