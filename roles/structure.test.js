@@ -352,3 +352,12 @@ test('SM knowledge step: no question after changes-requested, parked, or when no
   assert.match(sec, /No accepted candidate: CONTEXT\.md is not changed/);
   assert.match(sec, /Create the file if missing/);
 });
+
+test('SM resume rules: existing plan.md skips the BA, answered needs-you re-dispatches BA with ANSWERS', () => {
+  const sm = fs.readFileSync(path.join(root, 'sm', 'skills', 'sm', 'SKILL.md'), 'utf8');
+  const i = sm.indexOf('## 2b. BA');
+  const sec = sm.slice(i, sm.indexOf('## 2c.'));
+  assert.match(sec, /`work\/<n>\/plan\.md` already exists: skip the BA/);
+  assert.match(sec, /latest comment by the repo owner after the park comment/);
+  assert.match(sec, /dispatch the BA with those as ANSWERS/);
+});
