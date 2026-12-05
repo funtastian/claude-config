@@ -91,12 +91,12 @@ Spawn `roles:architect` with ISSUE, WORKTREE, `MODE: <full|tasks>` (tasks for a 
 - `git fetch origin`. Branch `<n>-<short-slug>`. Worktree `.claude/worktrees/<branch>`, created from `origin/<default>`. If the branch already exists, reuse it (resume).
 - In the worktree, write `work/<n>/issue.md` (title + body: the spec for lane S) and `work/<n>/status.md`:
   ```
-  issue: #<n>   lane: S   branch: <branch>   base: <sha of origin/default>
+  issue: #<n>   lane: <lane from step 2>   branch: <branch>   base: <sha of origin/default>
   worktree: <absolute path>
   log:
   - <date> dev round 1 dispatched
   ```
-- Labels: remove `ready`/`blocked`, add `in-progress`. Comment on the issue: `Started (lane S).`
+- Labels: remove `ready`/`blocked`, add `in-progress`. Comment on the issue: `Started (lane <lane from step 2>).`
 
 ## 4. Dev
 Spawn `roles:dev` with this prompt, filled in:
