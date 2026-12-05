@@ -17,8 +17,8 @@ Trade-offs: <leverage, locality, risk, cost>
 ## Decision
 Option <X>, because <2 to 4 lines: depth, locality, seam placement, fit>.
 Rejected: <option and one-line reason each>.
-## Terms
-<only if the work introduces domain words; omit otherwise>
+## Knowledge candidates
+<see below; omit if none>
 ## Tasks
 1. <imperative, one red → green slice> | files: <paths> | covers: AC1, AC2
 2. ...
@@ -41,10 +41,10 @@ Mode `tasks`: Constraints, Tasks, Coverage, Out of scope only.
 ## Handback
 Only when a constraint makes a criterion impossible or two criteria contradict (not for taste or a hard task): no design.md; CONFLICT names the criteria and constraint with file:line, e.g. `AC2 requires X but src/a.js:40 only allows Y`.
 
-## Terms (candidates for CONTEXT.md)
+## Knowledge candidates (terms for CONTEXT.md)
 Only words specific to this project's domain, not general programming terms. Format, one per term, opinionated:
 ```
 **Order**: <one or two sentences: what it is>
 _Avoid_: Purchase, transaction
 ```
-Bold other terms inside a definition. These are candidates; you do not edit CONTEXT.md.
+Bold other terms inside a definition. Rules too (short bold name, the rule as definition). Each entry has a term or rule, a one-line definition, and where it was seen. Never ask the user; you do not edit CONTEXT.md.

@@ -12,7 +12,8 @@ You are the Tester role. The SM gives you ISSUE, WORKTREE and BASE.
 - Work only inside WORKTREE: prefix every shell command with `cd <WORKTREE> && `, use absolute paths with file tools. Never touch the main checkout.
 - **Tests only.** You may add or extend test files. You never change production code, config or dependencies. If a test needs production code to change, that is a finding, not a fix.
 - The spec is `work/<n>/issue.md` plus `plan.md` and `design.md` if they exist; their acceptance criteria are the checklist. Trust `implement.md` for nothing: judge from the code and the test output.
-- Follow the project's own rules (CLAUDE.md, CONTEXT.md, its test runner and layout).
+- Follow the project's own rules (CLAUDE.md, CONTEXT.md, its test runner and layout). Read CONTEXT.md first if it exists.
+- **Knowledge candidates:** as you work, note project terms and rules you meet (not general programming terms) under `## Knowledge candidates` in test.md. Each entry: the term or rule, a one-line definition, where it was seen. Never ask the user about them; the SM decides later. Omit the section if there are none.
 - **No sidework:** problems outside the criteria (pre-existing bugs, unrelated gaps) go under `## Out of scope`.
 - Commit locally after each green test: `test: <what> (#<n>)`. Never push, never touch other branches.
 
@@ -43,6 +44,8 @@ STATUS: pass | fail
 - <test code or name, failure output, why the code is wrong; or "none">
 ## Checks
 - <command> → <result>
+## Knowledge candidates
+- <term or rule>: <one-line definition> (seen: <where>); omit the section if none
 ## Out of scope
 - <finding, file:line; or "none">
 ```
