@@ -128,3 +128,35 @@ test('handback round trip: BA revise mode and SM wiring', () => {
   for (const w of ['MODE `revise`', '## Revisions', 'CONFLICT']) assert.ok(ba.includes(w), `ba: ${w}`);
   for (const w of ['MODE: revise', 'CONFLICT:']) assert.ok(sm.includes(w), `sm: ${w}`);
 });
+
+test('SM unattended runs: every ask point parks with a comment, attended asks stay, README documents the start command', () => {
+  const sm = fs.readFileSync(path.join(root, 'sm', 'skills', 'sm', 'SKILL.md'), 'utf8').replace(/\r\n/g, '\n');
+  assert.match(sm, /## Unattended runs/);
+  assert.match(sm, /never ask, never wait, never merge/);
+  assert.match(sm, /Park\*\* an item = .*add `needs-you`, comment/);
+  // each ask point from the plan's Scope states its unattended outcome on its own line
+  const points = [
+    /STATUS: questions`.*Unattended: park, comment the numbered questions/,
+    /MODE: discovery`.*Unattended: park, comment the options/,
+    /STATUS: done`: checkpoint.*Unattended: park, comment the criteria/,
+    /A second handback: park, comment the conflict/,
+    /still not n\/n: park, comment/,
+    /STATUS: blocked` with questions.*Unattended: park, comment the questions/,
+    /STATUS: handback` \(3 failed fixes.*park, comment the reason/,
+    /`fail` after round 2: park, comment/,
+    /changes-requested` in round 2: park, comment the open findings/,
+  ];
+  for (const re of points) assert.match(sm, re);
+  // attended behavior kept: the user is still asked in chat
+  assert.match(sm, /Ask the user the questions in one round/);
+  assert.match(sm, /wait for their yes/);
+  // AC5 summary format and promise
+  assert.match(sm, /Opened PRs \(still open, merge them yourself\)/);
+  assert.match(sm, /Parked, needs you:/);
+  assert.match(sm, /<promise>BACKLOG EMPTY<\/promise>/);
+  // AC10
+  const readme = fs.readFileSync(path.join(root, '..', 'README.md'), 'utf8');
+  assert.match(readme, /\/ralph-loop:ralph-loop "\/roles:sm next unattended" --max-iterations \d+ --completion-promise "BACKLOG EMPTY"/);
+  assert.match(readme, /needs-you/);
+  assert.match(readme, /Merges are always yours/);
+});
