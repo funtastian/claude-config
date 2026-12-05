@@ -194,4 +194,20 @@ table('deny', [
   'Write-Output "a" | iex "Clear-Disk -Number 1"',
 ], 'PowerShell');
 
+// ---- PowerShell here-strings
+table('allow', [
+  `Write-Output @'${NL}Clear-Disk -Number 1${NL}'@`,
+  `Write-Output @"${NL}Clear-Disk -Number 1${NL}"@`,
+  `Write-Output @'${NL}it's ' @ '' Clear-Disk${NL}'@`,
+], 'PowerShell');
+table('deny', [
+  `Write-Output @'${NL}x${NL}'@${NL}Clear-Disk -Number 1`,
+  `Write-Output @"${NL}$(Clear-Disk -Number 1)${NL}"@`,
+  `Write-Output @'${NL}Clear-Disk -Number 1${NL}x'@`,
+  `Write-Output @'${NL}Clear-Disk -Number 1${NL}'@ ; Clear-Disk -Number 1`,
+  `Write-Output @'Clear-Disk -Number 1${NL}'@`,
+  `Write-Output @"${NL}\${env:x} Clear-Disk -Number 1${NL}"@`,
+  `Write-Output @'${NL}Clear-Disk -Number 1`,
+], 'PowerShell');
+
 // END

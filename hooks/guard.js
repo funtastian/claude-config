@@ -317,7 +317,23 @@ function maskPowerShell(cmd) {
     }
     if (c === '-' && cmd.startsWith('--%', i)) bail();
     if ((c === '$' || c === '@') && (cmd[i + 1] === '(' || cmd[i + 1] === '{')) bail();
-    if (c === '@' && (cmd[i + 1] === "'" || cmd[i + 1] === '"')) bail(); // here-strings: added in a later step
+    if (c === '@' && (cmd[i + 1] === "'" || cmd[i + 1] === '"')) { // here-string: @'...'@ or @"..."@
+      if (cur) bail();
+      const q = cmd[i + 1];
+      const h = cmd.startsWith('\r\n', i + 2) ? 2 : cmd[i + 2] === '\n' ? 1 : 0;
+      if (!h) bail(); // the body must start on the next line
+      const start = i + 2 + h;
+      const close = '\n' + q + '@';
+      let e = cmd.startsWith(q + '@', start) ? start - 1 : cmd.indexOf(close, start - 1);
+      if (e < 0) bail();
+      const body = cmd.slice(start, e + 1);
+      if (new RegExp("\r(?!\n)|[\u0085\u2028\u2029]").test(body)) bail();
+      if (q === '"' && (body.includes('$(') || body.includes('${'))) bail();
+      word().lit = null;
+      out.push('@' + q + cmd.slice(i + 2, start) + q + '@');
+      i = e + 1 + 2;
+      continue;
+    }
     if (c === "'" || c === '"') {
       if (cur) bail(); // a quote inside a bare word: not modelled
       word(); cur.lit = null;
