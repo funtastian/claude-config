@@ -14,6 +14,34 @@ const git = (dir, args) => {
   } catch { return null; }
 };
 
+const readJson = (file) => JSON.parse(fs.readFileSync(file, 'utf8'));
+
+// Plugins installed from a directory marketplace are cached copies per version: warn when
+// the repo's plugin.json version differs from the installed one. Pure given the two parsed
+// plugin-state files; any missing or malformed piece yields no line.
+function pluginUpdateWarnings(installed, marketplaces) {
+  const out = [];
+  try {
+    for (const [key, entries] of Object.entries((installed && installed.plugins) || {})) {
+      try {
+        const at = key.lastIndexOf('@');
+        const name = key.slice(0, at), market = key.slice(at + 1);
+        const src = marketplaces && marketplaces[market] && marketplaces[market].source;
+        if (at < 1 || !src || src.source !== 'directory' || !src.path) continue;
+        const have = entries[0].version;
+        const listing = readJson(path.join(src.path, '.claude-plugin', 'marketplace.json'));
+        const plugin = listing.plugins.find((p) => p.name === name);
+        const repo = readJson(path.join(src.path, plugin.source, '.claude-plugin', 'plugin.json')).version;
+        if (have && repo && have !== repo) {
+          out.push(`Plugin ${key} is ${have}, repo has ${repo}: run claude plugin marketplace update ${market} && claude plugin update ${key}, then restart.`);
+        }
+      } catch {}
+    }
+  } catch {}
+  return out;
+}
+
+function main() {
 let raw = '';
 process.stdin.on('data', (d) => (raw += d)).on('end', () => {
   try {
@@ -52,6 +80,15 @@ process.stdin.on('data', (d) => (raw += d)).on('end', () => {
       }
     }
 
+    try {
+      const base = path.join(require('os').homedir(), '.claude', 'plugins');
+      out.push(...pluginUpdateWarnings(readJson(path.join(base, 'installed_plugins.json')), readJson(path.join(base, 'known_marketplaces.json'))));
+    } catch {}
+
     if (out.length) process.stdout.write(['Session context (from SessionStart hook):', ...out].join('\n') + '\n');
   } catch {}
 });
+}
+
+module.exports = { pluginUpdateWarnings };
+if (require.main === module) main();
