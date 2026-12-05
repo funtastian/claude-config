@@ -1,29 +1,29 @@
 # Review #9
 VERDICT: changes-requested
 ## Checks
-- `node --test roles` → 51 pass, 0 fail
-- lint / build → none in project
-- `git -C <main checkout> status --short` → clean; no `work/unattended-run.md` in the main checkout; no `unattended-run.md` in the git common dir
-- growth.js `itemStarts` run against 2 real session transcripts that each contain a typed `/roles:sm` command (`~/.claude/projects/C--Users-Kontrabastian-Documents-projects-claude-config/3d5bca2d-....jsonl`, `72a2b329-....jsonl`) → `[]` both times (round-1 code counted them)
-- real transcript format of a typed slash command (grep over `~/.claude/projects/*/*.jsonl`) → `"<command-message>roles:sm</command-message>\n<command-name>/roles:sm</command-name>\n<command-args>#21</command-args>"`: the text starts with `<command-message>`, not `<command-name>`
-- ralph-loop `hooks/stop-hook.sh:90-137` → takes the last `text` block among the last 100 assistant lines and ends the loop only if that block holds `<promise>BACKLOG EMPTY</promise>`
+- `node --test roles` → 52 pass, 0 fail
+- lint / build → none in project (no package.json)
+- `git status --short` in the worktree → clean; no `unattended-run.md` in the git common dir
+- `node growth.js` on the 2 real typed-`/roles:sm` transcripts (`~/.claude/projects/C--Users-Kontrabastian-Documents-projects-claude-config/3d5bca2d-....jsonl`, `72a2b329-....jsonl`) → `item 1: 51278` and `item 1: 50895` (round 2: `[]`). Round-2 finding 1 is fixed for typed commands
+- real ralph-loop re-feed entries (grep `Stop hook feedback` over `~/.claude/projects/*/*.jsonl`: 3 sessions, lines 141, 5428, 12510) → every one is `{"type":"user","isMeta":true,"message":{"content":"Stop hook feedback:\n\n<prompt>"}}`
+- ralph-loop `hooks/stop-hook.sh:180-187` → re-feeds the prompt as `"decision":"block","reason":$prompt`, which the transcript stores as that isMeta entry
+- `itemStarts` on a real-format 3-pass ralph run (non-meta `<command-name>/ralph-loop:ralph-loop</command-name>` with args `"/roles:sm next unattended"`, then 2 isMeta `Stop hook feedback:\n\n/roles:sm next unattended` entries, each followed by an assistant usage of 100/200/300) → `[ 100 ]`
 ## Spec
-- Round 1 finding 1 (run file in the main checkout's `work/`, never cleared) → fixed: SKILL.md:27-30,37 and README.md:18 now use `$(git rev-parse --git-common-dir)/unattended-run.md`, cleared after the summary and when older than 24 h. But the new order "promise, then delete" breaks the promise (see Findings)
-- Round 1 finding 2 (growth.js over-counts) → fixed for isMeta, compaction summaries and task-notifications (growth.test.js new cases), but the new matcher now misses real typed `/roles:sm` commands (see Findings)
-- Round 1 Minors → README re-pick wording fixed (README.md:18); SKILL.md:42 now points to Unattended runs
-- Unattended loop command, promise only on `BACKLOG EMPTY` → met (README.md:18, SKILL.md:26,30)
-- AC1, AC2, AC5–AC9 (live run) → not checked here; the SM checks them after merge
-- AC3 every ask point states its unattended outcome → met (unchanged since round 1; structure.test.js:132)
+- Round 2 finding 1 (typed `/roles:sm` and first ralph pass not counted) → met: growth.js:23-25; growth.test.js new "real transcript format" test; verified on 2 real transcripts
+- Round 2 finding 2 (promise must be the last text) → met: SKILL.md:27,30 read and delete the run file first, then print the summary and `<promise>BACKLOG EMPTY</promise>` with no tool call or text after it
+- Round 2 Minor "older than 24 h" → met (SKILL.md:27 "last modified more than 24 h ago")
+- AC3 every ask point states its unattended outcome → met (unchanged; structure.test.js)
 - AC4 attended asks unchanged → met
-- AC5 end-of-run list holds only this run's PRs → partly: the run file is now cleared, but the final output can end up as `none`/`none` (see Findings)
-- AC8 tool for input tokens per item → wrong: typed `/roles:sm` starts and the first ralph pass are not counted (see Findings)
+- AC5 end-of-run list → met in the instructions (SKILL.md:30-36); live check by the SM after merge
+- AC8 tool for input tokens per item → wrong: ralph passes 2..N are not counted (see Findings)
 - AC10 README → met (README.md:18)
+- AC1, AC2, AC6, AC7, AC9 (live run) → not checked here; the SM checks them after merge
 - No unrequested scope → met
 ## Findings
-- [Important] roles/sm/skills/sm/scripts/growth.js:22 `/^(<command-name>)?\/roles:sm/` never matches a typed slash command, because real transcripts store it as `<command-message>roles:sm</command-message>\n<command-name>/roles:sm</command-name>...`. Two real SM transcripts give `[]`. The first ralph pass (`<command-name>/ralph-loop:ralph-loop</command-name>` with args `"/roles:sm next unattended"`) is not counted either, so AC8 loses its first data point, and the README's general "measure token growth per item" use gives "no /roles:sm item starts found" for attended sessions. The test fixture at growth.test.js:55 uses a made-up format, so the tests pass anyway (round 1's suggested wording caused this) → Match `<command-name>/roles:sm</command-name>` anywhere in the text, and `<command-name>/ralph-loop:ralph-loop</command-name>` whose args contain `/roles:sm`, plus the existing `Stop hook feedback:` rule. Change the fixtures to the real format (`<command-message>roles:sm</command-message>\n<command-name>/roles:sm</command-name>\n<command-args>next</command-args>`) and add a ralph-loop command case (confidence 90)
-- [Important] roles/sm/skills/sm/SKILL.md:30 (also :27) "print the end-of-run summary ..., then `<promise>BACKLOG EMPTY</promise>`, then delete the run file". The delete is a tool call after the promise. The stop hook reads only the last text block of the turn, so any closing text after the delete ("Run file deleted.") hides the promise and the loop goes on. The next pass finds no run file and prints a summary with `none`/`none` as the final output, which breaks AC5 and can run on to the cap → Read the run file, delete it, then print the summary and `<promise>BACKLOG EMPTY</promise>` as the very last text of the pass, with no tool call or text after it. Update the Rule sentence at :27 to match (confidence 80)
+- [Important] roles/sm/skills/sm/scripts/growth.js:19 returns false for every `isMeta` entry before the `Stop hook feedback:` rule at :26 is reached. Real ralph-loop re-feeds are stored with `isMeta: true` (3 of 3 real transcripts), so that rule never fires. Every pass after the first is dropped: a real-format 3-pass ralph run gives `[ 100 ]` and "need at least 2 items for a growth verdict". The unattended run's AC8 measurement therefore fails exactly where it is needed. Round 2's code had the same problem, and it went unseen because the fixture at growth.test.js:52 builds `Stop hook feedback:` as a non-meta entry, which is a made-up format → Before the isMeta exclusion, accept an `isMeta` user entry whose text starts with `Stop hook feedback:` and contains `/roles:sm`. Keep excluding other isMeta entries such as `(Re-invocation of /roles:sm ...)`. Change the fixture to the real shape `raw({ type: 'user', isMeta: true, message: { content: 'Stop hook feedback:\n\n/roles:sm next unattended' } })`, and add a test for a ralph command followed by 2 meta stop-hook re-feeds that expects 3 starts (confidence 90)
 ## Minor
-- roles/sm/skills/sm/SKILL.md:27 "older than 24 h" does not say by what measure; say "last modified more than 24 h ago"
-- roles/sm/skills/sm/SKILL.md:111 BA `MODE: revise` returning `questions` still has no unattended outcome (carried over from round 1; unreachable today because M/L park at the checkpoint)
+- roles/sm/skills/sm/scripts/growth.js:16-17 the comment "isMeta notes ... are not starts" will be wrong once the fix above lands; update it together with the code
+- roles/sm/skills/sm/SKILL.md BA `MODE: revise` returning `questions` still has no unattended outcome (carried over; unreachable today because M/L park at the checkpoint)
+- growth.js does not count SM starts that the model triggers through the Skill tool (an assistant `Skill` tool_use with `skill: "roles:sm"`, for example in the current SM session at line 1568 and line 2027). README.md:18 presents growth.js as the general measure. Unattended runs are unaffected once the finding above is fixed
 ## Out of scope
 - none
