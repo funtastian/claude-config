@@ -24,10 +24,10 @@ Write bodies to a file in `work/<n>/` first, not inline.
 
 ## Unattended runs
 You are unattended when the argument is `next unattended`, or the prompt came from a ralph-loop (it re-feeds `/roles:sm next unattended`). Otherwise you are attended and ask the user as written below. Unattended, nobody answers: never ask, never wait, never merge.
-- **Run file**: `$(git rev-parse --git-common-dir)/unattended-run.md` (inside `.git`: shared by all worktrees, never tracked). Rule: a pass that finds it older than 24 h deletes it first, and the pass that prints the end-of-run summary deletes it afterwards, so a run lists only its own PRs and parks.
+- **Run file**: `$(git rev-parse --git-common-dir)/unattended-run.md` (inside `.git`: shared by all worktrees, never tracked). Rule: a pass that finds it last modified more than 24 h ago deletes it first, and the pass that prints the end-of-run summary reads it, deletes it, then prints (see below), so a run lists only its own PRs and parks.
 - **Park** an item = remove `in-progress`/`ready`, add `needs-you`, comment what the user must do (the "Unattended" text at each ask point), append `#<n> <one-line reason>` to the run file, then end the pass. The next pass picks another item (`next` skips `needs-you`).
 - One item per pass. After step 6, append `#<n> <PR url>` to the run file.
-- When `next` prints `BACKLOG EMPTY`: print the **end-of-run summary** from the run file, then `<promise>BACKLOG EMPTY</promise>`, then delete the run file. If the file is missing, both lists are `none`.
+- When `next` prints `BACKLOG EMPTY`: first read the run file and delete it (tool calls), then print the **end-of-run summary** followed by `<promise>BACKLOG EMPTY</promise>` as the very last text of the pass: no tool call and no text after it (the stop hook reads only the last text block). If the file is missing, both lists are `none`.
   ```
   Opened PRs (still open, merge them yourself):
   - #<n> <PR url>

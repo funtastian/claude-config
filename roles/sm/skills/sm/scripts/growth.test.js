@@ -51,7 +51,16 @@ test('a ralph pass counts once: stop-hook feedback then meta re-invocation', () 
   const lines = [
     user('Stop hook feedback:\n/roles:sm next unattended'), asst(50),
     raw({ type: 'user', isMeta: true, message: { content: '(Re-invocation of /roles:sm next unattended)' } }), asst(60),
-    user('<command-name>/roles:sm</command-name> next'), asst(70),
+    user('<command-message>roles:sm</command-message>\n<command-name>/roles:sm</command-name>\n<command-args>next</command-args>'), asst(70),
   ];
   assert.deepStrictEqual(itemStarts(lines.join('\n')), [50, 70]);
+});
+
+test('real transcript format: typed /roles:sm and ralph-loop command with /roles:sm args', () => {
+  const lines = [
+    user('<command-message>ralph-loop:ralph-loop</command-message>\n<command-name>/ralph-loop:ralph-loop</command-name>\n<command-args>"/roles:sm next unattended" --max-iterations 5</command-args>'), asst(11),
+    user('<command-message>ralph-loop:ralph-loop</command-message>\n<command-name>/ralph-loop:ralph-loop</command-name>\n<command-args>"fix typos"</command-args>'), asst(99),
+    userBlocks('<command-message>roles:sm</command-message>\n<command-name>/roles:sm</command-name>\n<command-args>#21</command-args>'), asst(22),
+  ];
+  assert.deepStrictEqual(itemStarts(lines.join('\n')), [11, 22]);
 });

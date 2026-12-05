@@ -19,7 +19,11 @@ function isItemStart(e) {
   if (e.type !== 'user' || e.isMeta || e.isCompactSummary) return false;
   const t = promptText(e).trimStart();
   if (t.startsWith('<task-notification>')) return false;
-  return /^(<command-name>)?\/roles:sm/.test(t) || (t.startsWith('Stop hook feedback:') && t.includes('/roles:sm'));
+  // Real typed command: "<command-message>roles:sm</command-message>\n<command-name>/roles:sm</command-name>\n<command-args>..."
+  if (t.includes('<command-name>/roles:sm</command-name>')) return true;
+  const ralph = t.match(/<command-name>\/ralph-loop:ralph-loop<\/command-name>([\s\S]*)/);
+  if (ralph && ralph[1].includes('/roles:sm')) return true;
+  return /^\/roles:sm/.test(t) || (t.startsWith('Stop hook feedback:') && t.includes('/roles:sm'));
 }
 
 function itemStarts(jsonl) {

@@ -19,3 +19,9 @@ none (plugin version not bumped, as instructed)
 - [Important] run file in tracked `work/`, never cleared → fixed: now `$(git rev-parse --git-common-dir)/unattended-run.md` (untracked); rule: a pass finding it older than 24 h deletes it first, the summary pass deletes it afterwards (SKILL.md, README.md).
 - [Important] growth.js counted non-starts → fixed: only non-meta, non-compact-summary, non-task-notification user entries starting with `/roles:sm`, `<command-name>/roles:sm` or `Stop hook feedback:` (containing `/roles:sm`); 2 new tests. Verification: `node --test roles` → 51 pass, 0 fail.
 - Minor (README answered items, BACKLOG EMPTY pointer) → fixed. BA `MODE: revise` unattended outcome → not changed (unreachable today).
+
+## Review round 3
+- [Important] growth.js missed real typed commands → fixed: matches `<command-name>/roles:sm</command-name>` anywhere, and `<command-name>/ralph-loop:ralph-loop</command-name>` whose args contain `/roles:sm`, plus the existing rules. Fixtures now use the real format (reproduced from the reviewer's description; no personal content); new test covers ralph-loop with and without `/roles:sm`.
+- [Important] promise hidden by delete after it → fixed: SKILL.md reads and deletes the run file first, then prints summary + promise as the last text, no tool call after.
+- Minor "older than 24 h" → fixed ("last modified more than 24 h ago"). BA `MODE: revise` unattended outcome → unchanged (unreachable today).
+- Verification: `node --test roles` → 52 pass, 0 fail
