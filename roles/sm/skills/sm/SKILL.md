@@ -67,6 +67,7 @@ State it in one line with the reason; the user may override, so don't wait for a
 - **M / L**: anything bigger or unclear. Do step 3 (setup) first, then step 2b (BA). Lane M: BA → checkpoint → Dev → Tester → Reviewer (steps 4–6). Lane L: BA → checkpoint → Explorer → Architect → Dev → Tester → Reviewer (steps 2c, 2d, then 4–6). A design is not a user checkpoint.
 
 ## 2b. BA (lanes M and L)
+**Resume:** if `work/<n>/plan.md` already exists: skip the BA and go to its checkpoint (or the next step if the user already said yes). If the item was parked with `needs-you` after BA questions, take the answers from the latest comment by the repo owner after the park comment (none: stay parked) and dispatch the BA with those as ANSWERS; do not ask again.
 Spawn `roles:ba` with:
 ```
 ISSUE: #<n> (spec: <WT>/work/<n>/issue.md)
