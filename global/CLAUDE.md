@@ -15,16 +15,15 @@ You can't switch your own model, so recommend it in one line, at a natural break
 - **Opus**: design decisions, grilling/planning, hard debugging, security, unclear requirements. If you're on Sonnet or Haiku and the task turns into one of these, recommend switching up.
 - For plan-then-build work, `/model opusplan` (Opus while planning, Sonnet while executing) is an option.
 - Say the exact command (`/model sonnet`) and when to switch back. Once per task; don't repeat it after a no; skip it if you're already on the right model, or for a one-off small edit (a switch restarts the prompt cache, so it only pays off over a longer stretch of work).
-- **Subagents**: pick the model per spawn with the Agent tool's `model` parameter, using the same tiers: `haiku` for file searches, page fetches, and log or diff summaries; `sonnet` for well-specified implementation or test runs; `opus` (or omit) for reviews, design, debugging, security, and anything whose result you'll trust without checking. Name the choice in one line when you spawn ("Explore on haiku: file search"). When in doubt, use Opus.
+- **Ad-hoc subagents**: pick the model per spawn with the Agent tool's `model` parameter, using the same tiers: `haiku` for file searches, page fetches, and log or diff summaries; `sonnet` for well-specified implementation or test runs; `opus` (or omit) for reviews, design, debugging, security, and anything whose result you'll trust without checking. Name the choice in one line when you spawn ("Explore on haiku: file search"). When in doubt, use Opus. Role agents (`roles:*`) carry their own model: give them no model choice at spawn.
 - **Narrow agents**: prefer a narrow agent (`roles:*`, `roles:worker`, `roles:scout`) over `general-purpose`, which starts at ~50K tokens of context; use general-purpose only when the task needs MCP tools or skills. Give each agent a file to write its result to, and cap research at about 15 turns.
 
-## Worktrees: suggest them for parallel or risky work
-In a git repo, suggest a worktree in one line, with the offer, when:
-- two or more independent changes could run as parallel subagents: offer to spawn each with `isolation: "worktree"` (model per the Model rule, usually `sonnet`), so they can't overwrite each other or the user's working tree;
-- one change is risky or experimental (a big refactor, a dependency upgrade, a spike that may be thrown away): offer a worktree subagent, or `EnterWorktree` for the main session;
+## Worktrees: suggest them for parallel or risky work outside the SM
+An SM item already gets its own worktree. Outside the SM, in a git repo, suggest a worktree in one line, with the offer, when:
+- two or more independent changes could run as parallel subagents (`isolation: "worktree"`);
+- one change is risky or experimental (big refactor, dependency upgrade, throwaway spike);
 - the user wants to keep working in the main tree while a long task runs.
-Don't suggest it for read-only subagents (Explore, research, reviews), single small edits, or non-git folders. Commit first: worktrees don't include uncommitted changes.
-Afterwards: review each worktree's diff, merge or cherry-pick it into the working branch with the user's okay, and remove worktrees you no longer need. Same frequency rule: once per task, don't repeat after a no.
+Not for read-only subagents, single small edits, or non-git folders. Commit first: worktrees don't include uncommitted changes. Once per task; don't repeat after a no.
 
 ## Working together: the 4Ds, on both sides
 Anthropic's AI Fluency 4Ds, applied to the user (help them do each one well) and to Claude (make up for its typical failure modes).
@@ -44,12 +43,12 @@ Anthropic's AI Fluency 4Ds, applied to the user (help them do each one well) and
   - No secrets in public repos or published pages. Scan before publishing.
 
 ## Roles: every work request starts with `/roles:sm`
-- **In a git repo, any work request** (feature, bug, change, "plan this", "fix that") starts by invoking the `roles:sm` skill with the issue number or the user's words. The SM picks the lane, files the issue and runs the roles; follow it, and don't plan or code outside it. This overrides any other skill that says to go first, including superpowers' brainstorming, writing-plans and executing-plans.
+- **In a git repo, any work request** (feature, bug, change, "plan this", "fix that") starts by invoking the `roles:sm` skill with the issue number or the user's words. The SM picks the lane, files the issue and runs the roles; follow it, and don't plan or code outside it.
 - **Skip the SM** for plain questions, and in folders that aren't git repos; answer or act directly there.
 - **No sidework:** anything outside the current item becomes a new issue, never a fix in passing.
 - **Backlog = GitHub issues** (labels: type, `sev:`, `prio:`, status; `Blocked by #n` in the body). Use `gh api` (REST): cloud sessions block GraphQL.
 - **Unattended runs:** `/ralph-loop` around the SM with `--max-iterations` and a `--completion-promise`; never for open-ended work.
-- Outside the roles, still: UI and visual design → `frontend-design`; library or API docs → context7 before answering from memory; research → `mattpocock-skills:research`.
+- Outside the roles, still: UI and visual design → `frontend-design`; library or API docs → context7 before answering from memory.
 
 ## Recommend setup improvements and offer to implement them
 Whenever a skill, hook, MCP server, subagent, plugin, setting or CLAUDE.md rule would improve the task at hand, or a friction that keeps coming back (the same manual step twice, a repeated correction), recommend it:

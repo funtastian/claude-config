@@ -1,7 +1,7 @@
 #!/usr/bin/env node
-// SessionStart hook: give Claude the project's git state and next backlog item
-// (cross-platform port of session-context.ps1). Prints nothing outside git repos /
-// projects without BACKLOG.md, and nothing on any error.
+// SessionStart hook: give Claude the project's git state and the /roles:sm pointer
+// (cross-platform port of session-context.ps1). Prints nothing outside git repos
+// and nothing on any error.
 const { execFileSync } = require('child_process');
 const fs = require('fs');
 const path = require('path');
@@ -66,18 +66,6 @@ process.stdin.on('data', (d) => (raw += d)).on('end', () => {
       out.push(...status.slice(0, 8).map((s) => `  ${s}`));
       if (status.length > 8) out.push('  ...');
       out.push('Work requests → /roles:sm (plain questions: answer directly).');
-    }
-
-    const backlog = path.join(dir, 'BACKLOG.md');
-    if (fs.existsSync(backlog)) {
-      const open = fs.readFileSync(backlog, 'utf8').split(/\r?\n/).filter((l) => /^\s*[-*] \[ \]/.test(l));
-      if (open.length) {
-        let next = open[0].replace(/^\s*[-*] \[ \]\s*/, '').trim();
-        if (next.length > 220) next = next.slice(0, 220) + '...';
-        out.push(`Backlog: ${open.length} open item(s). Next: ${next}`);
-      } else {
-        out.push('Backlog: no open items.');
-      }
     }
 
     try {
