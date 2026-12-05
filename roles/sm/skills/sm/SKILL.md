@@ -24,21 +24,22 @@ Write bodies to a file in `work/<n>/` first, not inline.
 
 ## Unattended runs
 You are unattended when the argument is `next unattended`, or the prompt came from a ralph-loop (it re-feeds `/roles:sm next unattended`). Otherwise you are attended and ask the user as written below. Unattended, nobody answers: never ask, never wait, never merge.
-- **Park** an item = remove `in-progress`/`ready`, add `needs-you`, comment what the user must do (the "Unattended" text at each ask point), append `#<n> <one-line reason>` to `work/unattended-run.md` in the main checkout, then end the pass. The next pass picks another item (`next` skips `needs-you`).
-- One item per pass. After step 6, append `#<n> <PR url>` to the same file.
-- When `next` prints `BACKLOG EMPTY`: print the **end-of-run summary** from that file, then `<promise>BACKLOG EMPTY</promise>`. If the file is missing, both lists are `none`.
+- **Run file**: `$(git rev-parse --git-common-dir)/unattended-run.md` (inside `.git`: shared by all worktrees, never tracked). Rule: a pass that finds it older than 24 h deletes it first, and the pass that prints the end-of-run summary deletes it afterwards, so a run lists only its own PRs and parks.
+- **Park** an item = remove `in-progress`/`ready`, add `needs-you`, comment what the user must do (the "Unattended" text at each ask point), append `#<n> <one-line reason>` to the run file, then end the pass. The next pass picks another item (`next` skips `needs-you`).
+- One item per pass. After step 6, append `#<n> <PR url>` to the run file.
+- When `next` prints `BACKLOG EMPTY`: print the **end-of-run summary** from the run file, then `<promise>BACKLOG EMPTY</promise>`, then delete the run file. If the file is missing, both lists are `none`.
   ```
   Opened PRs (still open, merge them yourself):
   - #<n> <PR url>
   Parked, needs you:
   - #<n> <reason>
   ```
-- Hitting the loop's max-iterations just stops it: items never reached keep their labels, and the user reads `work/unattended-run.md`.
+- Hitting the loop's max-iterations just stops it: items never reached keep their labels, and the user reads the run file (tell them its path) and deletes it.
 
 ## 0. Preconditions
 - `gh api repos/R` must work (gives `default_branch`). Otherwise stop: repo bootstrap is not built yet (#8).
 - Labels: run `node <this skill's base directory>/scripts/labels.js R` once per run, before touching any label. It creates only the missing standard labels (type, sev, prio, status) and prints `<n> created`.
-- Argument: an issue number, a request in words (step 1a), or `next`. For `next`, run `node <this skill's base directory>/scripts/next.js R` and read only its one output line. `BACKLOG EMPTY`: report that and stop. Otherwise continue with the printed `#<n>`. It skips `blocked`, `needs-you`, `in-progress`, `epic` (trackers, not work items) and issues blocked by open issues.
+- Argument: an issue number, a request in words (step 1a), or `next`. For `next`, run `node <this skill's base directory>/scripts/next.js R` and read only its one output line. `BACKLOG EMPTY`: report that and stop (unattended: see Unattended runs). Otherwise continue with the printed `#<n>`. It skips `blocked`, `needs-you`, `in-progress`, `epic` (trackers, not work items) and issues blocked by open issues.
 - Housekeeping: for each folder in `.claude/worktrees/`, if its branch's PR is merged or closed, run `git worktree remove` on it and delete the local branch.
 
 ## 1a. A request in words

@@ -34,3 +34,27 @@ test('fewer than two items gives no verdict', () => {
   assert.match(formatGrowth([1000]), /need at least 2 items/);
   assert.match(formatGrowth([]), /no \/roles:sm item starts/);
 });
+
+const raw = (o) => JSON.stringify(o);
+
+test('isMeta, task-notification and compaction-summary entries are not item starts', () => {
+  const lines = [
+    raw({ type: 'user', isMeta: true, message: { content: '(Re-invocation of /roles:sm next unattended)' } }), asst(1),
+    user('<task-notification>agent for /roles:sm finished</task-notification>'), asst(2),
+    raw({ type: 'user', isCompactSummary: true, message: { content: 'Summary: ran /roles:sm #3' } }), asst(3),
+    user('/roles:sm #4'), asst(100),
+  ];
+  assert.deepStrictEqual(itemStarts(lines.join('
+')), [100]);
+});
+
+test('a ralph pass counts once: stop-hook feedback then meta re-invocation', () => {
+  const lines = [
+    user('Stop hook feedback:
+/roles:sm next unattended'), asst(50),
+    raw({ type: 'user', isMeta: true, message: { content: '(Re-invocation of /roles:sm next unattended)' } }), asst(60),
+    user('<command-name>/roles:sm</command-name> next'), asst(70),
+  ];
+  assert.deepStrictEqual(itemStarts(lines.join('
+')), [50, 70]);
+});

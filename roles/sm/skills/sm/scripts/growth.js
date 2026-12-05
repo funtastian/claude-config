@@ -13,13 +13,22 @@ function promptText(entry) {
   return '';
 }
 
+// A genuine item start: a real user prompt (typed command or ralph-loop stop-hook feedback).
+// isMeta notes, compaction summaries and task-notifications also mention /roles:sm but are not starts.
+function isItemStart(e) {
+  if (e.type !== 'user' || e.isMeta || e.isCompactSummary) return false;
+  const t = promptText(e).trimStart();
+  if (t.startsWith('<task-notification>')) return false;
+  return /^(<command-name>)?\/roles:sm/.test(t) || (t.startsWith('Stop hook feedback:') && t.includes('/roles:sm'));
+}
+
 function itemStarts(jsonl) {
   const starts = [];
   let waiting = false;
   for (const line of jsonl.split('\n')) {
     let e;
     try { e = JSON.parse(line); } catch { continue; }
-    if (e.type === 'user' && promptText(e).includes('/roles:sm')) waiting = true;
+    if (isItemStart(e)) waiting = true;
     else if (e.type === 'assistant' && waiting && e.message && e.message.usage) {
       const u = e.message.usage;
       starts.push((u.input_tokens || 0) + (u.cache_read_input_tokens || 0) + (u.cache_creation_input_tokens || 0));
