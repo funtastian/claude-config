@@ -338,3 +338,15 @@ test('SM collects knowledge candidates once after approve, before the PR', () =>
     assert.match(sec, re, String(re));
   }
 });
+
+test('SM knowledge step: no question after changes-requested, parked, or when no candidates remain; unattended lists all as kept', () => {
+  const t = read('sm/skills/sm/SKILL.md');
+  const sec = t.slice(t.indexOf('## 5b.'), t.indexOf('## 6. Hand over for merge'));
+  assert.ok(sec.length > 0, '5b exists');
+  assert.match(sec, /never after `changes-requested`, never when parked/);
+  assert.match(sec, /None left: no question, go to step 6/);
+  assert.match(sec, /Unattended: never ask, never park/);
+  assert.match(sec, /every candidate as kept/);
+  assert.match(sec, /No accepted candidate: CONTEXT\.md is not changed/);
+  assert.match(sec, /Create the file if missing/);
+});
