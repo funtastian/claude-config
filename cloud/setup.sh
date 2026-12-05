@@ -16,6 +16,7 @@ fetch global/CLAUDE.md          "$C/CLAUDE.md"
 fetch hooks/guard.js            "$C/hooks/guard.js"
 fetch hooks/session-context.js  "$C/hooks/session-context.js"
 fetch hooks/prompt-check.js     "$C/hooks/prompt-check.js"
+fetch hooks/statusline.js       "$C/statusline.js"
 fetch cloud/settings.json       "$C/settings.json"
 
 # Ignore Claude Code worktrees in every repo (idempotent; honours core.excludesFile if set).
