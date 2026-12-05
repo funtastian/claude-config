@@ -8,6 +8,10 @@
 // original command text is judged (fail closed); it never turns into a pass-through.
 
 const dangerTarget = String.raw`(\s|=|^)("|')?(/|~|~/|\$HOME|\$env:USERPROFILE|\$env:HOMEDRIVE|\*|\.|\.\.|[A-Za-z]:\\?|[A-Za-z]:/|/c/?|/\*)("|')?(\s|;|&|\||$)`;
+// Matches `git` plus any global options (-C <dir>, -c k=v, --git-dir=.., --no-pager ...) up to the subcommand. Any reading of the
+// options that reveals a risky subcommand counts, so an option value may also be taken as the subcommand (fail closed).
+const gitWord = String.raw`(?:"(?:[^"\\\x60]|[\\\x60][\s\S])*"|'[^']*'|[\\\x60][\s\S]|[^\s"'\\\x60])+`;
+const gitPrefix = String.raw`\bgit(?:\s+-(?:${gitWord})?(?:\s+(?!-)${gitWord})?)*\s+`;
 const R = (s) => new RegExp(s, 'i'); // PowerShell -match is case-insensitive
 
 const deny = [
@@ -20,7 +24,7 @@ const deny = [
 ];
 
 const ask = [
-  [R(String.raw`\bgit\s+push\b.*\s(--force|-f)(\s|$)`), 'Force push rewrites remote history (use --force-with-lease if you must)'],
+  [R(gitPrefix + String.raw`push\b.*\s(--force|-f)(\s|$)`), 'Force push rewrites remote history (use --force-with-lease if you must)'],
   [R(String.raw`\bgit\s+push\b.*\b(main|master)\b`), 'Pushing directly to main/master'],
   [R(String.raw`\bgit\s+reset\s+--hard\b`), 'git reset --hard discards uncommitted work'],
   [R(String.raw`\bgit\s+clean\s+-[a-zA-Z]*f`), 'git clean -f permanently deletes untracked files'],

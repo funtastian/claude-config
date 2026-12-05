@@ -223,3 +223,15 @@ timed('(a) long quoted string then delete', 'echo "' + 'a'.repeat(KB500) + '" ; 
 timed('(b) many unquoted words', 'a b '.repeat(KB500 / 4), 'allow');
 timed('(c) alternating quotes then delete', '"\''.repeat(KB500 / 2) + ' ; rm -rf /', 'deny');
 
+
+// ---- #19: git global options in front of the subcommand must not hide it
+const reasonOf = (r) => JSON.parse(r.stdout).hookSpecificOutput.permissionDecisionReason;
+const sameAsk = (withOptions, without) => test(`ask, same reason as plain form: ${withOptions}`, () => {
+  const a = run(withOptions);
+  const b = run(without);
+  assert.strictEqual(decisionOf(a), 'ask');
+  assert.strictEqual(decisionOf(b), 'ask');
+  assert.strictEqual(reasonOf(a), reasonOf(b));
+});
+sameAsk('git -C ../repo push --force origin feature', 'git push --force origin feature');
+sameAsk('git -C ../repo push -f origin feature', 'git push -f origin feature');
