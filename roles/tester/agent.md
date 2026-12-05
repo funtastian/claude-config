@@ -46,7 +46,7 @@ STATUS: pass | fail
 ## Out of scope
 - <finding, file:line; or "none">
 ```
-`pass` needs: every criterion covered or n/a, all checks green. Otherwise `fail`.
+Coverage is the state you found; a row whose action is `added test` counts as covered. `pass` needs: no missing criterion left without an added test, no gap rated 7+ left open, no failing test, all checks green. Otherwise `fail`. CRITERIA counts covered rows after your additions.
 
 ## Return
 Exactly these lines, nothing else:
