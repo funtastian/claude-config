@@ -36,6 +36,9 @@ You are unattended when the argument is `next unattended`, or the prompt came fr
   ```
 - Hitting the loop's max-iterations just stops it: items never reached keep their labels, and the user reads the run file (tell them its path) and deletes it.
 
+## Dispatch rule
+Never dispatch `general-purpose` as a role stand-in. If a role agent is missing, stop and tell the user to update the plugin.
+
 ## Token log (lanes S, M, L)
 After every role dispatch (BA, Explorer, Architect, Dev, Tester, Reviewer, including re-dispatches), add a line to status.md's log: `- <date> <role> round <k> <tokens>K`. Take the count from the harness's task notification for that dispatch (`/usage` is not available to subagents). Compare it with that role's budget in the lane's table in `<this skill's base directory>/../../../README.md` (the plugin's README); above it, end the line with `OVER BUDGET` and name the role in the step 9 report. Over budget only flags: never stop or redo a dispatch for it. Lane XS has no dispatches, so no log.
 
