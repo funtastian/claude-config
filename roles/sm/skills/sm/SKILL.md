@@ -12,18 +12,29 @@ You route work; you never do role work yourself (except lane XS). You run in the
 
 **Evidence, not claims.** A role saying "done" proves nothing. Check commits, the tree and the phase files before moving on.
 
+## GitHub access: REST only
+Use `gh api` for everything. Cloud sessions block GitHub's GraphQL API, which `gh issue` and `gh pr` subcommands use. `R` below is `owner/repo` from `git remote get-url origin`.
+- issue: `gh api repos/R/issues/<n>`
+- comment: `gh api repos/R/issues/<n>/comments -F body=@<file>`
+- add label: `gh api repos/R/issues/<n>/labels -f "labels[]=<name>"`; remove: `gh api -X DELETE repos/R/issues/<n>/labels/<name>`
+- new issue: `gh api repos/R/issues -f title=<t> -F body=@<file> -f "labels[]=<a>" -f "labels[]=<b>"`
+- search: `gh api -X GET search/issues -f q="repo:R is:issue is:open <words>"`
+- PR: `gh api repos/R/pulls -f title=<t> -f head=<branch> -f base=<default> -F body=@<file>`; by branch: `gh api "repos/R/pulls?head=<owner>:<branch>&state=all"`
+Write bodies to a file in `work/<n>/` first, not inline.
+
 ## 0. Preconditions
-- `gh repo view --json nameWithOwner,defaultBranchRef` must work. Otherwise stop: repo bootstrap is not built yet (#8).
+- `gh api repos/R` must work (gives `default_branch`). Otherwise stop: repo bootstrap is not built yet (#8).
 - Argument must be an issue number. `next` and free-text requests are not built yet (#4); ask the user for a number.
-- Housekeeping: for each folder in `.claude/worktrees/`, if `gh pr view <branch> --json state` says MERGED or CLOSED, run `git worktree remove` on it and delete the local branch.
+- Housekeeping: for each folder in `.claude/worktrees/`, if its branch's PR is merged or closed, run `git worktree remove` on it and delete the local branch.
 
 ## 1. Load the issue
-`gh issue view <n> --json number,title,body,labels,state`. If closed, stop and say so.
+`gh api repos/R/issues/<n>`. If closed, stop and say so.
 
 ## 2. Pick the lane
 State it in one line with the reason; the user may override, so don't wait for a reply.
 - **XS**: one obvious edit (typo, config value, one line). You do it yourself, then step 7 without a Reviewer.
 - **S**: clear expected behavior, small surface (about 3 files or fewer), no data model or API change, no open business question. Dev → Reviewer.
+  Never S: security-sensitive logic (guards, auth, permissions, parsing untrusted input), or a change that must keep every existing behavior of a large rule set. Those need a design first (lane L).
 - **M / L**: anything bigger or unclear. The BA, Tester and Architect roles are not built yet (#5–#7). Label `needs-you`, comment "Needs lane M/L, roles not built yet", stop.
 
 ## 3. Set up the item
@@ -64,7 +75,7 @@ Then `git -C <WT> status --short` must show only `work/<n>/review.md`. Revert an
 
 ## 6. Hand over for merge
 - `git -C <WT> push -u origin <branch>`. Never push to the default branch, never force.
-- `gh pr create --base <default> --head <branch>`, title = issue title. Body: a 3-line summary from implement.md, the verdict line from review.md, links to both files, `Closes #<n>`. Write the body with your commit-pr-writer conventions if available.
+- Open the PR (REST, see top), title = issue title. Body: a 3-line summary from implement.md, the verdict line from review.md, links to both files, `Closes #<n>`. Write the body with your commit-pr-writer conventions if available.
 - Labels: remove `in-progress`, add `needs-you` (waiting for merge). Comment the PR link on the issue.
 - Merging is the user's call. Never merge.
 
@@ -73,8 +84,8 @@ Same setup (step 3), make the edit, run the project's relevant check, commit, th
 
 ## 8. File findings
 Collect the `## Out of scope` sections of implement.md and review.md. For each finding:
-- `gh search issues "<3–5 key words>" --repo <repo> --state open`. If a match exists, comment `Seen again while working on #<n>: <one line>` on it instead.
-- Else `gh issue create` with a clear title, the finding, `Found while working on #<n>.`, and labels: `bug` + `sev:<1-3>` for defects, otherwise `chore`; plus `prio:3` and `ready`.
+- Search open issues for 3–5 key words of the finding. If a match exists, comment `Seen again while working on #<n>: <one line>` on it instead.
+- Else create an issue with a clear title, the finding, `Found while working on #<n>.`, and labels: `bug` + `sev:<1-3>` for defects, otherwise `chore`; plus `prio:3` and `ready`.
 No asking: filing issues is pre-approved.
 
 ## 9. Report
