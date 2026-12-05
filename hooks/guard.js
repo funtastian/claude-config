@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// PreToolUse guard for Bash and PowerShell tool calls (cross-platform port of guard.ps1).
+// PreToolUse guard for Bash and PowerShell tool calls (cross-platform: runs under Node on Windows, macOS and Linux).
 // - Catastrophic commands (wiping a drive, home folder, everything) are denied outright.
 // - Risky-but-sometimes-legit commands (push to main, force push, hard reset) make Claude ask first.
 // Anything else passes through untouched. Any error → pass through (exit 0, no output).
