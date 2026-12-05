@@ -296,6 +296,8 @@ test('SM unattended runs dispatch every role in the foreground', () => {
   const sm = fs.readFileSync(path.join(root, 'sm', 'skills', 'sm', 'SKILL.md'), 'utf8').replace(/\r\n/g, '\n');
   const section = sm.split('## Unattended runs')[1].split('\n## ')[0];
   assert.match(section, /run_in_background: false/);
+  assert.match(section, /never `cd` into a worktree/);
+  assert.match(section, /`cd` back to the repo root before the pass ends/);
 });
 
 // R9: knowledge candidates into CONTEXT.md
