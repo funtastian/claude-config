@@ -282,7 +282,7 @@ test('plugin lists the release agent; frontmatter and return block', () => {
 
 test('release gates define cumulative stages, never-weaker and override rules', () => {
   const t = fs.readFileSync(path.join(root, 'release', 'ref', 'release-gates.md'), 'utf8');
-  for (const w of ['dev', 'staging', 'prod', 'never weaker', 'override', 'stated reason', 'rollback', 'clean tree']) assert.ok(t.includes(w), w);
+  for (const w of ['dev', 'staging', 'prod', 'never weaker', 'override', 'stated reason', 'rollback', 'clean tree', 'A missing earlier stage', 'git status --porcelain']) assert.ok(t.includes(w), w);
 });
 
 test('SM dispatches release prepare after merge and gates run on a yes', () => {
