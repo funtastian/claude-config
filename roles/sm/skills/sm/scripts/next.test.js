@@ -1,0 +1,94 @@
+const test = require('node:test');
+const assert = require('node:assert');
+const { pickNext, formatIssue, run } = require('./next.js');
+
+let seq = 0;
+const issue = (number, labels, o = {}) => ({
+  number,
+  title: o.title || `Issue ${number}`,
+  body: o.body || '',
+  created_at: o.created_at || `2026-01-${String(10 + (seq++ % 18)).padStart(2, '0')}T00:00:00Z`,
+  labels: labels.map((name) => ({ name })),
+  ...(o.pull_request ? { pull_request: {} } : {}),
+});
+
+test('bugs come before stories regardless of priority', () => {
+  const picked = pickNext([issue(1, ['story', 'prio:1']), issue(2, ['bug', 'sev:3', 'prio:3'])]);
+  assert.strictEqual(picked.number, 2);
+});
+
+test('bugs are ordered by severity, missing severity counts as 3', () => {
+  const picked = pickNext([issue(1, ['bug']), issue(2, ['bug', 'sev:2']), issue(3, ['bug', 'sev:3'])]);
+  assert.strictEqual(picked.number, 2);
+});
+
+test('same severity is ordered by priority, missing priority counts as 3', () => {
+  const picked = pickNext([issue(1, ['bug', 'sev:1']), issue(2, ['bug', 'sev:1', 'prio:2'])]);
+  assert.strictEqual(picked.number, 2);
+});
+
+test('same severity and priority picks the oldest', () => {
+  const picked = pickNext([
+    issue(1, ['bug', 'sev:1', 'prio:1'], { created_at: '2026-03-01T00:00:00Z' }),
+    issue(2, ['bug', 'sev:1', 'prio:1'], { created_at: '2026-02-01T00:00:00Z' }),
+  ]);
+  assert.strictEqual(picked.number, 2);
+});
+
+test('non-bugs are ordered by priority then age', () => {
+  const picked = pickNext([
+    issue(1, ['story', 'prio:3'], { created_at: '2026-01-01T00:00:00Z' }),
+    issue(2, ['chore', 'prio:1'], { created_at: '2026-02-01T00:00:00Z' }),
+  ]);
+  assert.strictEqual(picked.number, 2);
+});
+
+for (const label of ['blocked', 'needs-you', 'in-progress']) {
+  test(`issues labeled ${label} are skipped`, () => {
+    const picked = pickNext([issue(1, ['bug', 'sev:1', label]), issue(2, ['story'])]);
+    assert.strictEqual(picked.number, 2);
+  });
+}
+
+test('an issue blocked by an open issue is skipped', () => {
+  const picked = pickNext([
+    issue(5, ['story', 'prio:1'], { body: 'Blocked by #3, #9' }),
+    issue(3, ['story', 'prio:3']),
+  ]);
+  assert.strictEqual(picked.number, 3);
+});
+
+test('an issue whose blockers are all closed is eligible', () => {
+  const picked = pickNext([issue(5, ['story'], { body: 'text\nBlocked by #3, #9\nmore' })]);
+  assert.strictEqual(picked.number, 5);
+});
+
+test('pull requests are never picked', () => {
+  const picked = pickNext([issue(1, ['bug', 'sev:1'], { pull_request: true }), issue(2, ['story'])]);
+  assert.strictEqual(picked.number, 2);
+});
+
+test('no eligible issue gives null', () => {
+  assert.strictEqual(pickNext([issue(1, ['blocked'])]), null);
+});
+
+test('formatIssue prints number, type, sev/prio labels and title', () => {
+  const line = formatIssue(issue(12, ['bug', 'sev:1', 'prio:2', 'ready'], { title: 'Broken thing' }));
+  assert.strictEqual(line, '#12 bug sev:1 prio:2 — Broken thing');
+});
+
+test('run prints BACKLOG EMPTY for an empty backlog', () => {
+  const out = run(['o/r'], () => '[]');
+  assert.strictEqual(out, 'BACKLOG EMPTY');
+});
+
+test('run picks from paginated gh output via the injected runner', () => {
+  const calls = [];
+  const gh = (args) => {
+    calls.push(args);
+    return JSON.stringify([[issue(1, ['story'])], [issue(2, ['bug', 'sev:1'], { title: 'Bad' })]]);
+  };
+  const out = run(['o/r'], gh);
+  assert.strictEqual(out, '#2 bug sev:1 — Bad');
+  assert.ok(calls[0].includes('api') && calls[0].some((a) => a.includes('repos/o/r/issues')));
+});
