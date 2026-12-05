@@ -268,7 +268,7 @@ function maskBash(cmd) {
 // PowerShell has no nested parsing in what we support: $( ), parentheses, braces, @( ), @{ } and <# #> are unsupported.
 function maskPowerShell(cmd) {
   const bail = () => { throw new Error('unsupported'); };
-  if (/[‘-„]/.test(cmd)) bail(); // PowerShell treats these as quotes; not modelled
+  if (new RegExp("[\u2018-\u201E]").test(cmd)) bail(); // PowerShell treats these as quotes; not modelled
   const n = cmd.length;
   const out = [];
   let i = 0;

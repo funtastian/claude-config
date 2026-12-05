@@ -210,4 +210,16 @@ table('deny', [
   `Write-Output @'${NL}Clear-Disk -Number 1`,
 ], 'PowerShell');
 
-// END
+// ---- AC8: large inputs are decided within 2 seconds
+const timed = (name, command, expected) => test(`500 KB input ${name} is ${expected} within 2 s`, () => {
+  const t0 = Date.now();
+  const r = run(command);
+  const ms = Date.now() - t0;
+  assert.strictEqual(decisionOf(r), expected);
+  assert.ok(ms < 2000, `took ${ms} ms`);
+});
+const KB500 = 500 * 1024;
+timed('(a) long quoted string then delete', 'echo "' + 'a'.repeat(KB500) + '" ; rm -rf /', 'deny');
+timed('(b) many unquoted words', 'a b '.repeat(KB500 / 4), 'allow');
+timed('(c) alternating quotes then delete', '"\''.repeat(KB500 / 2) + ' ; rm -rf /', 'deny');
+
