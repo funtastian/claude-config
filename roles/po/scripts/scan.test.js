@@ -126,6 +126,35 @@ test('scanDir reports a tracked secret once (tree), not again from its history b
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('scanDir reports the committed blob when the tracked file is edited or deleted unstaged', () => {
+  for (const mutate of [(f) => fs.writeFileSync(f, 'clean\n'), (f) => fs.rmSync(f)]) {
+    const dir = tmp();
+    const git = (...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd: dir, stdio: 'ignore' });
+    try {
+      git('init', '-q');
+      fs.writeFileSync(path.join(dir, 'a.txt'), `k ${awsKey()}\n`);
+      git('add', '.'); git('commit', '-q', '-m', 'one');
+      mutate(path.join(dir, 'a.txt'));
+      const f = scanDir(dir);
+      assert.ok(f.some((x) => /^a\.txt@[0-9a-f]{7}$/.test(x.file) && /history/.test(x.what)), JSON.stringify(f));
+    } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+  }
+});
+
+test('scanDir finds a secret in the last of several history blobs', () => {
+  const dir = tmp();
+  const git = (...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd: dir, stdio: 'ignore' });
+  try {
+    git('init', '-q');
+    for (const [n, body] of [['a', 'one\n'], ['b', 'two two\n'], ['c', 'three\n'], ['d', `k ${awsKey()}\n`]]) fs.writeFileSync(path.join(dir, n + '.txt'), body);
+    git('add', '.'); git('commit', '-q', '-m', 'one');
+    git('rm', '-q', '-f', 'a.txt', 'b.txt', 'c.txt', 'd.txt'); git('commit', '-q', '-m', 'two');
+    const f = scanDir(dir);
+    assert.strictEqual(f.length, 1, JSON.stringify(f));
+    assert.ok(f[0].file.startsWith('d.txt@') && f[0].line === 1, JSON.stringify(f));
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('scanDir on a clean repo with history is silent', () => {
   const dir = tmp();
   const git = (...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd: dir, stdio: 'ignore' });

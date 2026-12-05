@@ -8,7 +8,7 @@ Added the PO role (`roles/po/`): agent with modes slice, triage and bootstrap, r
 - plugin lists po; agent frontmatter, modes, checklist, bootstrap order → structure.test.js
 - SM routes bootstrap, slice, triage, epic by number (step 1) and epic filed first (step 1a) → structure.test.js
 ## Verification
-node --test roles/ → 70 passed, 0 failed
+node --test → 86 passed, 0 failed
 ## Deviations
 none. Token-shaped test strings are built at runtime; the 51 MB files are sparse temp files.
 ## Review round 2
@@ -22,6 +22,11 @@ none. Token-shaped test strings are built at runtime; the 51 MB files are sparse
 - Minor 2 (history findings need rewrite) -> fixed: one clause in agent.md step 2.
 - Minor 3 (text over 5 MB unscanned) -> not changed (deliberate limit, not requested).
 - Verification: `node --test roles/` -> 71 pass, 0 fail.
+
+## Review round 4
+- Critical (unstaged edit/delete hides the committed blob) -> fixed: history skips an index blob only if its path is not in `git ls-files -m -d -z`; test "edited or deleted unstaged" (red -> green).
+- Minor (multi-blob batch) -> fixed: test "last of several history blobs".
+- Verification: `node --test` -> 86 pass, 0 fail.
 
 ## Out of scope
 - AC6 (live bootstrap and slice check) is the SM's after merge.
