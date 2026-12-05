@@ -11,6 +11,9 @@ Portable, secret-free Claude Code config: one source of truth for the PC and for
 - `cloud/settings.json`: user-level settings for cloud sessions (the hooks above + the ExitPlanMode backlog check).
 - `cloud/setup.sh`: cloud environment setup script. It installs all of the above into `~/.claude`.
 - `cloud/doctor.sh`: read-only check of what a cloud session actually got (rules, hooks, plugins).
+- `roles/`: the `roles` plugin (Scrum role harness, see issue #1). One folder per role: `agent.md` plus its reference files. This repo is also its marketplace (`.claude-plugin/marketplace.json`).
+  - PC: `claude plugin marketplace add C:/Users/Kontrabastian/Documents/projects/claude-config` then `claude plugin install roles@claude-config` (loads in place, so edits apply after `/reload-plugins`).
+  - Elsewhere: `/plugin install roles --marketplace funtastian/claude-config`; for cloud and phone, add `funtastian/claude-config` at claude.ai/customize/plugins.
 
 ## How it's wired
 - **PC:** `~/.claude/CLAUDE.md` contains one import line pointing at `global/CLAUDE.md` in this checkout, and `~/.claude/settings.json` runs the hooks straight from `hooks/`. Edit here, commit, push.

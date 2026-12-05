@@ -1,0 +1,11 @@
+{
+  "name": "claude-config",
+  "owner": { "name": "funtastian" },
+  "plugins": [
+    {
+      "name": "roles",
+      "source": "./roles",
+      "description": "Scrum role harness: /sm orchestrator with PO, BA, Architect, Dev, Tester, Reviewer and Release subagents."
+    }
+  ]
+}
