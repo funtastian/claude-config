@@ -24,8 +24,12 @@ Write bodies to a file in `work/<n>/` first, not inline.
 
 ## 0. Preconditions
 - `gh api repos/R` must work (gives `default_branch`). Otherwise stop: repo bootstrap is not built yet (#8).
-- Argument must be an issue number. `next` and free-text requests are not built yet (#4); ask the user for a number.
+- Argument: an issue number, or a request in words (step 1a). `next` is not built yet (#4); ask for a number or a request.
 - Housekeeping: for each folder in `.claude/worktrees/`, if its branch's PR is merged or closed, run `git worktree remove` on it and delete the local branch.
+
+## 1a. A request in words
+- Search open issues for its 3–5 key words. If one clearly matches, say which and use it.
+- Otherwise file it: a short title, the request in the user's own words, a `Done when:` line if the request implies one, labels `bug` + `sev:<1-3>` for broken behavior or `story`/`chore` otherwise, plus `prio:2` and `ready`. Then continue with that number.
 
 ## 1. Load the issue
 `gh api repos/R/issues/<n>`. If closed, stop and say so.
@@ -35,7 +39,12 @@ State it in one line with the reason; the user may override, so don't wait for a
 - **XS**: one obvious edit (typo, config value, one line). You do it yourself, then step 7 without a Reviewer.
 - **S**: clear expected behavior, small surface (about 3 files or fewer), no data model or API change, no open business question. Dev → Reviewer.
   Never S: security-sensitive logic (guards, auth, permissions, parsing untrusted input), or a change that must keep every existing behavior of a large rule set. Those need a design first (lane L).
-- **M / L**: anything bigger or unclear. The BA, Tester and Architect roles are not built yet (#5–#7). Label `needs-you`, comment "Needs lane M/L, roles not built yet", stop.
+- **M / L**: anything bigger or unclear. Until the BA (#5) and Architect (#7) roles exist, use the **bridge**:
+  1. Do step 3 (setup) first, then read just enough code to plan.
+  2. Open questions: ask the user one round, numbered, each with your recommended answer. Wait for the answers.
+  3. Write `work/<n>/plan.md`: goal; acceptance criteria as pass/fail `Given / When / Then`; approach with the key decision and its trade-off; ordered tasks with the files they touch. Commit it.
+  4. Checkpoint: show the user the criteria and tasks in at most 10 lines and wait for their yes. Unattended runs (no user to ask): label `needs-you`, comment the plan summary, stop.
+  5. Then Dev → Reviewer exactly as in lane S (steps 4–6).
 
 ## 3. Set up the item
 - `git fetch origin`. Branch `<n>-<short-slug>`. Worktree `.claude/worktrees/<branch>`, created from `origin/<default>`. If the branch already exists, reuse it (resume).

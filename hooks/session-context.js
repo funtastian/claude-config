@@ -37,6 +37,7 @@ process.stdin.on('data', (d) => (raw += d)).on('end', () => {
       out.push(`Git: branch ${branch}, ${status.length} changed file(s)${sync}`);
       out.push(...status.slice(0, 8).map((s) => `  ${s}`));
       if (status.length > 8) out.push('  ...');
+      out.push('Work requests → /roles:sm (plain questions: answer directly).');
     }
 
     const backlog = path.join(dir, 'BACKLOG.md');

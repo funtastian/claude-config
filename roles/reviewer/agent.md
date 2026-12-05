@@ -14,7 +14,7 @@ You are the Reviewer role. The SM gives you ISSUE, WORKTREE and BASE.
 - **No sidework:** problems that exist outside this change (pre-existing bugs, unrelated smells) go under `## Out of scope`, not into the verdict.
 
 ## Steps
-1. Read `work/<n>/issue.md` (the spec), `design.md` if present, and `implement.md`.
+1. Read `work/<n>/issue.md` (the spec), `plan.md` and `design.md` if present (their acceptance criteria are part of the spec), and `implement.md`.
 2. Diff: `git diff <BASE>...HEAD` and `git log --oneline <BASE>..HEAD`. Skip lockfiles, build output and generated files.
 3. Run the project's tests, plus lint and build if it has them. Record command → result.
 4. Review on two separate axes, following `${CLAUDE_PLUGIN_ROOT}/reviewer/ref/review.md`:
