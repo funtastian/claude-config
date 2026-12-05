@@ -259,7 +259,9 @@ test('PO bootstrap stops unattended before creating the repo and sets origin sep
   assert.ok(po.includes('leave the commit local'));
   const sm = fs.readFileSync(path.join(root, 'sm', 'skills', 'sm', 'SKILL.md'), 'utf8');
   assert.ok(sm.includes('(unattended: add `UNATTENDED: yes`)'));
-  assert.ok(sm.includes('unattended: park with `needs-you`'));
+  assert.ok(sm.includes('append `bootstrap: <FINDINGS>` to the run file'));
+  assert.ok(sm.includes('blocked at bootstrap: <reason>, needs you'));
+  assert.ok(!sm.includes('unattended: park with `needs-you`'));
 });
 
 test('SM dispatches the PO for bootstrap, slice and triage', () => {

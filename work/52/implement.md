@@ -14,3 +14,6 @@ Round 2 edits roles/sm/skills/sm/SKILL.md (bootstrap line only), as the coordina
 - [Minor] 3a/3b split → not done (cosmetic, avoids renumbering).
 ## Out of scope
 - none
+
+## Review round 3
+- [Important] step 0 park impossible (no item, no repo), loop would retry → fixed: unattended blocked bootstrap appends `bootstrap: <FINDINGS>` to the run file and ends the run (summary, `<promise>BACKLOG EMPTY</promise>`, then `blocked at bootstrap: <reason>, needs you`); no labelling. agent.md reworded; structure test updated. Verification: node --test → 333 tests, 332 pass, 0 fail, 1 skipped.
