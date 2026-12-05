@@ -11,7 +11,9 @@ Business side only: **no approach, no tasks, no file list.** The Dev (lane M) or
 ## Scope
 - <behavior that is in>
 ## Out of scope
-- <what this deliberately does not do, plus findings noticed on the way that the SM should file>
+- <what this deliberately does not do>
+## Findings
+- <side finding noticed on the way, with why it matters; omit the section if none>
 ## User stories
 1. As <actor>, I want <capability>, so that <benefit>
 ## Acceptance criteria
