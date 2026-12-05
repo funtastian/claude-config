@@ -16,6 +16,13 @@ none. Token-shaped test strings are built at runtime; the 51 MB files are sparse
 - Important 2 (secret shapes) → fixed: `sk-proj-`/`sk-svcacct-`/`sk-ant-` keys, `_`-prefixed names, quoted JSON keys; unit test per shape, built at runtime. `token` not added (too noisy).
 - Important 3 (epic route) → fixed: step 1 routes `epic` issues to slice; step 1a files the parent with `epic` first, then slices; structure test asserts both.
 - Minor private-check → fixed (blocked, never push, no fallback). Minor test literal → fixed. Minor triage wording → fixed. Minor sk-ant/github_pat unit cases → fixed. Large text files (5-50 MB) unscanned → not done (spec'd limit).
+## Review round 3
+- Important (one process per blob) -> fixed: scanHistory reads text blobs via `git cat-file --batch`, chunked at 64 MB; this repo 28 s -> 0.8 s.
+- Minor 1 (duplicate tree+history finding) -> fixed: blobs equal to a current index entry are skipped in history; test "reports a tracked secret once".
+- Minor 2 (history findings need rewrite) -> fixed: one clause in agent.md step 2.
+- Minor 3 (text over 5 MB unscanned) -> not changed (deliberate limit, not requested).
+- Verification: `node --test roles/` -> 71 pass, 0 fail.
+
 ## Out of scope
 - AC6 (live bootstrap and slice check) is the SM's after merge.
 - Text files between 5 and 50 MB are not content-scanned and not flagged (scan.js).

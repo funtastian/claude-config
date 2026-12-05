@@ -67,17 +67,39 @@ function scanHistory(dir) {
   }
   if (!paths.size) return [];
   const findings = [];
+  // Blobs identical to the current index entry are already reported by the tree scan.
+  const current = new Set();
+  try {
+    for (const l of git(['ls-files', '-s', '-z']).toString().split('\0')) {
+      const m = /^\d+ ([0-9a-f]+) \d+\t/.exec(l);
+      if (m) current.add(m[1]);
+    }
+  } catch { /* no index */ }
   const meta = git(['cat-file', '--batch-check=%(objecttype) %(objectname) %(objectsize)'], [...paths.keys()].join('\n') + '\n').toString();
+  const wanted = [];
   for (const l of meta.split('\n')) {
     const [type, sha, size] = l.split(' ');
-    if (type !== 'blob') continue;
+    if (type !== 'blob' || current.has(sha)) continue;
     const where = `${paths.get(sha)}@${sha.slice(0, 7)}`;
     if (+size > MAX_BYTES) { findings.push({ file: where, what: `file over 50 MB in git history (${Math.round(size / 1048576)} MB)` }); continue; }
     if (isEnvFile(paths.get(sha))) findings.push({ file: where, what: '.env file in git history' });
-    if (+size > MAX_TEXT) continue;
-    const buf = git(['cat-file', 'blob', sha]);
-    if (buf.subarray(0, 8192).includes(0)) continue;
-    for (const f of findSecrets(buf.toString('utf8'))) findings.push({ file: where, line: f.line, what: `${f.what} (in git history)` });
+    if (+size <= MAX_TEXT) wanted.push({ sha, size: +size, where });
+  }
+  // One `git cat-file --batch` process per chunk (not per blob): process spawn dominates on Windows.
+  for (let i = 0; i < wanted.length;) {
+    let j = i, total = 0;
+    while (j < wanted.length && (j === i || total + wanted[j].size < (1 << 26))) total += wanted[j++].size;
+    const chunk = wanted.slice(i, j);
+    i = j;
+    const out = git(['cat-file', '--batch'], chunk.map((w) => w.sha).join('\n') + '\n');
+    let pos = 0;
+    for (const w of chunk) {
+      pos = out.indexOf(10, pos) + 1;
+      const buf = out.subarray(pos, pos + w.size);
+      pos += w.size + 1;
+      if (buf.subarray(0, 8192).includes(0)) continue;
+      for (const f of findSecrets(buf.toString('utf8'))) findings.push({ file: w.where, line: f.line, what: `${f.what} (in git history)` });
+    }
   }
   return findings;
 }

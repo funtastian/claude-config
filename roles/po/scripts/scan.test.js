@@ -112,6 +112,20 @@ test('scanDir finds a secret and a 51 MB file committed once and removed later',
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
+test('scanDir reports a tracked secret once (tree), not again from its history blob', () => {
+  const dir = tmp();
+  const git = (...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd: dir, stdio: 'ignore' });
+  try {
+    git('init', '-q');
+    fs.writeFileSync(path.join(dir, 'a.txt'), `k ${awsKey()}
+`);
+    git('add', '.'); git('commit', '-q', '-m', 'one');
+    const f = scanDir(dir);
+    assert.strictEqual(f.length, 1, JSON.stringify(f));
+    assert.strictEqual(f[0].file, 'a.txt');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
 test('scanDir on a clean repo with history is silent', () => {
   const dir = tmp();
   const git = (...a) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd: dir, stdio: 'ignore' });
