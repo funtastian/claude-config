@@ -1,0 +1,71 @@
+#!/usr/bin/env node
+// Usage: node next.js <owner/repo>
+// Prints the next issue to work on, or exactly "BACKLOG EMPTY". GitHub access: gh api (REST) only.
+const { execFileSync } = require('node:child_process');
+
+const SKIP = ['blocked', 'needs-you', 'in-progress'];
+const TYPES = ['bug', 'story', 'chore'];
+
+const names = (issue) => issue.labels.map((l) => (typeof l === 'string' ? l : l.name));
+const rank = (list, prefix) => {
+  const hit = list.find((n) => n.startsWith(prefix));
+  const v = hit ? Number(hit.slice(prefix.length)) : NaN;
+  return Number.isFinite(v) ? v : 3;
+};
+
+function blockers(body) {
+  const out = [];
+  for (const line of (body || '').split(/\r?\n/)) {
+    if (/blocked by/i.test(line)) for (const m of line.matchAll(/#(\d+)/g)) out.push(Number(m[1]));
+  }
+  return out;
+}
+
+function pickNext(issues) {
+  const open = new Set(issues.filter((i) => !i.pull_request).map((i) => i.number));
+  const eligible = issues.filter((i) => {
+    if (i.pull_request) return false;
+    if (names(i).some((n) => SKIP.includes(n))) return false;
+    return !blockers(i.body).some((n) => n !== i.number && open.has(n));
+  });
+  const key = (i) => {
+    const l = names(i);
+    const bug = l.includes('bug');
+    return [bug ? 0 : 1, bug ? rank(l, 'sev:') : 0, rank(l, 'prio:'), Date.parse(i.created_at)];
+  };
+  eligible.sort((a, b) => {
+    const ka = key(a), kb = key(b);
+    for (let n = 0; n < ka.length; n++) if (ka[n] !== kb[n]) return ka[n] - kb[n];
+    return 0;
+  });
+  return eligible[0] || null;
+}
+
+function formatIssue(issue) {
+  const l = names(issue);
+  const type = l.find((n) => TYPES.includes(n)) || 'issue';
+  const tags = l.filter((n) => /^(sev|prio):\d$/.test(n));
+  return [`#${issue.number}`, type, ...tags].join(' ') + ` — ${issue.title}`;
+}
+
+const defaultGh = (args) => execFileSync('gh', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+
+function run(argv, gh = defaultGh) {
+  const repo = argv[0];
+  if (!repo) throw new Error('usage: next.js <owner/repo>');
+  const raw = gh(['api', '--paginate', '--slurp', `repos/${repo}/issues?state=open&per_page=100`]);
+  const issues = JSON.parse(raw).flat();
+  const picked = pickNext(issues);
+  return picked ? formatIssue(picked) : 'BACKLOG EMPTY';
+}
+
+module.exports = { pickNext, formatIssue, run };
+
+if (require.main === module) {
+  try {
+    console.log(run(process.argv.slice(2)));
+  } catch (e) {
+    console.error(e.message);
+    process.exit(1);
+  }
+}
