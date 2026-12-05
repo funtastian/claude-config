@@ -181,10 +181,10 @@ test('README token budget: lane blocks, roles, budgets, counts, sources', () => 
 
 test('SM skill logs tokens per dispatch and flags OVER BUDGET', () => {
   const sm = fs.readFileSync(path.join(root, 'sm', 'skills', 'sm', 'SKILL.md'), 'utf8');
-  for (const w of ['<role> round <k> <tokens>K', 'task notification', 'OVER BUDGET', 'step 9 report', 'roles/README.md']) assert.ok(sm.includes(w), w);
+  for (const w of ['<role> round <k> <tokens>K', 'task notification', 'OVER BUDGET', 'step 9 report', "<this skill's base directory>/../../../README.md"]) assert.ok(sm.includes(w), w);
 });
 
-test('architect files are smaller than at the base commit (9432 chars)', () => {
+test('architect files stay under the deliberate 9432-char budget (base size)', () => {
   const dir = path.join(root, 'architect');
   const files = [path.join(dir, 'agent.md'), ...fs.readdirSync(path.join(dir, 'ref')).map((f) => path.join(dir, 'ref', f))];
   const total = files.reduce((n, f) => n + fs.readFileSync(f, 'utf8').length, 0);
