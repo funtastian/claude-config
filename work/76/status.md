@@ -6,3 +6,5 @@ log:
 - 2026-12-06 ba round 2 dispatched
 - 2026-12-06 ba round 2 54K done, 10 criteria; checkpoint passed under blanket approval
 - 2026-12-06 explorer dispatched
+- 2026-12-06 explorer 36K done
+- 2026-12-06 architect dispatched
