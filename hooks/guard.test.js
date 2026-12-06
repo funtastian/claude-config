@@ -226,9 +226,9 @@ timed('(c) alternating quotes then delete', '"\''.repeat(KB500 / 2) + ' ; rm -rf
 
 // ---- #19: git global options in front of the subcommand must not hide it
 const reasonOf = (r) => JSON.parse(r.stdout).hookSpecificOutput.permissionDecisionReason;
-const sameAsk = (withOptions, without) => test(`ask, same reason as plain form: ${withOptions}`, () => {
-  const a = run(withOptions);
-  const b = run(without);
+const sameAsk = (withOptions, without, toolName = 'Bash') => test(`${toolName} ask, same reason as plain form: ${withOptions}`, () => {
+  const a = run(withOptions, toolName);
+  const b = run(without, toolName);
   assert.strictEqual(decisionOf(a), 'ask');
   assert.strictEqual(decisionOf(b), 'ask');
   assert.strictEqual(reasonOf(a), reasonOf(b));
@@ -283,12 +283,13 @@ table('allow', [
 ]);
 
 // ---- #19 round 4: git option scan is one linear pass; hostile option values answer fast (each < 2 s)
-const timedRun = (name, command, expected, toolName = 'Bash') => test(`git scan timing ${name} is ${expected} within 2 s`, () => {
+const timedRun = (name, command, expected, toolName = 'Bash', reason) => test(`git scan timing ${toolName} ${name} is ${expected} within 2 s`, () => {
   const t0 = Date.now();
-  const r = spawnSync(process.execPath, [GUARD], { input: JSON.stringify({ tool_name: toolName, tool_input: { command } }), encoding: 'utf8', timeout: 10000 });
+  const r = spawnSync(process.execPath, [GUARD], { input: JSON.stringify({ tool_name: toolName, tool_input: { command } }), encoding: 'utf8', timeout: 20000 });
   const ms = Date.now() - t0;
   assert.ok(ms < 2000, `took ${ms} ms`);
   assert.strictEqual(decisionOf(r), expected);
+  if (reason) assert.ok(reasonOf(r).includes(reason), reasonOf(r));
 });
 for (const n of [40, 400, 4000]) {
   const hard = ' reset --hard';
@@ -525,69 +526,54 @@ table('deny', ['dd' + NL + 'of=/dev/sda', 'DD if=/dev/zero OF=/dev/sda', 'dd if=
   const PS = 'PowerShell';
   const BS = '\\';
   const rep = (s) => s.repeat(Math.ceil(KB500 / s.length));
-  const sameAskT = (a, b, tool = 'Bash') => test(`#65 ${tool} ask, same reason as ${JSON.stringify(b).slice(0, 40)}: ${JSON.stringify(a).slice(0, 70)}`, () => {
-    const ra = run(a, tool);
-    const rb = run(b, tool);
-    assert.strictEqual(decisionOf(ra), 'ask');
-    assert.strictEqual(decisionOf(rb), 'ask');
-    assert.strictEqual(reasonOf(ra), reasonOf(rb));
-  });
-  const timedT = (name, command, expected, tool, reason) => test(`#65 timing ${tool} ${name}`, () => {
-    const t0 = Date.now();
-    const r = spawnSync(process.execPath, [GUARD], { input: JSON.stringify({ tool_name: tool, tool_input: { command } }), encoding: 'utf8', timeout: 20000 });
-    const ms = Date.now() - t0;
-    assert.ok(ms < 2000, `took ${ms} ms`);
-    assert.strictEqual(decisionOf(r), expected);
-    if (reason) assert.ok(reasonOf(r).includes(reason), reasonOf(r));
-  });
   const FORCE = 'Force push rewrites remote history';
   const MAIN = 'Pushing directly to main/master';
 
   // Task 1: linear push rules (AC1, AC8)
   for (const tool of ['Bash', PS]) {
-    timedT('push x repeated', rep('git push x '), 'allow', tool);
-    timedT('push x repeated + --force', rep('git push x ') + '--force', 'ask', tool, FORCE);
-    timedT('push x repeated + main', rep('git push x ') + 'main', 'ask', tool, MAIN);
-    timedT('push x newline repeated', rep('git push x \n'), 'allow', tool);
+    timedRun('push x repeated', rep('git push x '), 'allow', tool);
+    timedRun('push x repeated + --force', rep('git push x ') + '--force', 'ask', tool, FORCE);
+    timedRun('push x repeated + main', rep('git push x ') + 'main', 'ask', tool, MAIN);
+    timedRun('push x newline repeated', rep('git push x \n'), 'allow', tool);
   }
 
   // Task 2: git.exe (AC3, AC8)
   for (const tool of ['Bash', PS]) {
-    sameAskT('git.exe push --force origin feature', 'git push --force origin feature', tool);
-    sameAskT('git.exe reset --hard', 'git reset --hard', tool);
-    sameAskT('git.exe -C ../repo push origin main', 'git push origin main', tool);
-    sameAskT('git.exe branch -D old', 'git branch -D old', tool);
+    sameAsk('git.exe push --force origin feature', 'git push --force origin feature', tool);
+    sameAsk('git.exe reset --hard', 'git reset --hard', tool);
+    sameAsk('git.exe -C ../repo push origin main', 'git push origin main', tool);
+    sameAsk('git.exe branch -D old', 'git branch -D old', tool);
     table('allow', ['git.exe status'], tool);
-    timedT('git.exe push x repeated', rep('git.exe push x '), 'allow', tool);
+    timedRun('git.exe push x repeated', rep('git.exe push x '), 'allow', tool);
   }
 
   // Task 3: quoted global option words (AC4, AC8)
   for (const tool of ['Bash', PS]) {
-    sameAskT('git "-C" ../repo reset --hard', 'git reset --hard', tool);
-    sameAskT("git '--no-pager' reset --hard", 'git reset --hard', tool);
-    sameAskT('git "--git-dir=../repo/.git" push --force origin feature', 'git push --force origin feature', tool);
-    timedT('git "-C" x push y repeated', rep('git "-C" x push y '), 'allow', tool);
+    sameAsk('git "-C" ../repo reset --hard', 'git reset --hard', tool);
+    sameAsk("git '--no-pager' reset --hard", 'git reset --hard', tool);
+    sameAsk('git "--git-dir=../repo/.git" push --force origin feature', 'git push --force origin feature', tool);
+    timedRun('git "-C" x push y repeated', rep('git "-C" x push y '), 'allow', tool);
   }
-  sameAskT("git $'-C' ../repo reset --hard", 'git reset --hard');
+  sameAsk("git $'-C' ../repo reset --hard", 'git reset --hard');
 
   // Task 4: ANSI-C quoting (AC5)
   table('ask', ["git -C $'a\\'' reset --hard && echo don\\'t", "git -C $'a\\'' reset --hard # it's"]);
 
   // Task 5: line continuations (AC2, AC8)
-  sameAskT(`git ${BS}\n push --force origin feature`, 'git push --force origin feature');
-  sameAskT(`git -C ../repo ${BS}\n reset --hard`, 'git reset --hard');
-  sameAskT(`git push origin ${BS}\n  --force`, 'git push origin --force');
-  sameAskT(`git push ${BS}\n  origin main`, 'git push origin main');
-  sameAskT(`git reset ${BS}\n  --hard`, 'git reset --hard');
-  sameAskT('git `\n push --force origin feature', 'git push --force origin feature', PS);
-  sameAskT('git reset `\n  --hard', 'git reset --hard', PS);
-  timedT('git \\<LF> push x repeated', rep(`git ${BS}\n push x `), 'allow', 'Bash');
-  timedT('git `<LF> push x repeated', rep('git `\n push x '), 'allow', PS);
+  sameAsk(`git ${BS}\n push --force origin feature`, 'git push --force origin feature');
+  sameAsk(`git -C ../repo ${BS}\n reset --hard`, 'git reset --hard');
+  sameAsk(`git push origin ${BS}\n  --force`, 'git push origin --force');
+  sameAsk(`git push ${BS}\n  origin main`, 'git push origin main');
+  sameAsk(`git reset ${BS}\n  --hard`, 'git reset --hard');
+  sameAsk('git `\n push --force origin feature', 'git push --force origin feature', PS);
+  sameAsk('git reset `\n  --hard', 'git reset --hard', PS);
+  timedRun('git \\<LF> push x repeated', rep(`git ${BS}\n push x `), 'allow', 'Bash');
+  timedRun('git `<LF> push x repeated', rep('git `\n push x '), 'allow', PS);
 
   // Task 6: quoted git mention (AC6, AC8, AC9)
   for (const tool of ['Bash', PS]) {
     table('allow', ['git log --grep "git -C it\'s"'], tool);
-    timedT('grep mention repeated', rep('git log --grep "git -C it\'s" '), 'allow', tool);
+    timedRun('grep mention repeated', rep('git log --grep "git -C it\'s" '), 'allow', tool);
   }
   table('ask', ['sh -c "git -C \\"a\'b\\" reset --hard"', 'ssh host "git -C x" "reset --hard"']);
   // Round 2: an unparseable word in a quoted mention must not hide a rule hit (cmd /c treats ' as an ordinary character)
@@ -611,7 +597,49 @@ table('deny', ['dd' + NL + 'of=/dev/sda', 'DD if=/dev/zero OF=/dev/sda', 'dd if=
 
   // Task 8: other rules keep timing, force-with-lease stays quiet (AC8, AC9)
   for (const tool of ['Bash', PS]) {
-    for (const unit of ['git reset x ', 'git clean -x ', 'git branch -d x ', 'git checkout x ', 'git restore x ']) timedT(`${unit.trim()} repeated`, rep(unit), 'allow', tool);
+    for (const unit of ['git reset x ', 'git clean -x ', 'git branch -d x ', 'git checkout x ']) timedRun(`${unit.trim()} repeated`, rep(unit), 'allow', tool);
+    // `--staged` with more words than the reader's cap: it cannot rule out a later `-W`, so it fails closed.
+    timedRun('restore --staged x repeated', rep('git restore --staged x '), 'ask', tool, 'local changes');
   }
   table('allow', ['git push --force-with-lease origin feature']);
+}
+
+// ==== #76: remaining git gaps (quote idiom, force/dot end, clean, checkout/restore paths) ====
+{
+  const PS = 'PowerShell';
+  const rep = (s) => s.repeat(Math.ceil(KB500 / s.length));
+  const LOCAL = 'local changes';
+  const askLocal = (command, tool) => test(`#76 ${tool} ask (local changes): ${command}`, () => {
+    const r = run(command, tool);
+    assert.strictEqual(decisionOf(r), 'ask');
+    assert.ok(reasonOf(r).includes(LOCAL), reasonOf(r));
+  });
+  table('ask', ["bash -c 'git -C \"it'\"'\"'s dir\" reset --hard'"]);
+  for (const tool of ['Bash', PS]) {
+    sameAsk('git push origin x --force)', 'git push --force', tool);
+    sameAsk('git push origin x --force"', 'git push --force', tool);
+    table('allow', ['git push origin x --force-with-lease)', 'git push origin x --force-with-lease"'], tool);
+    for (const c of ['git clean --force', 'git clean -d --force', 'git clean -d -f', 'git clean -fd', 'git clean -fdx']) sameAsk(c, 'git clean -f', tool);
+    table('allow', ['git clean -n'], tool);
+    for (const sp of [' ', '\u00a0', '\u2003', '\u3000', '\ufeff']) {
+      sameAsk(`git clean ${sp}-f`, 'git clean -f', tool);
+      sameAsk(`git clean${sp}${sp}-fdx`, 'git clean -f', tool);
+    }
+    for (const c of ['git restore --staged a.js --worktree', 'git restore --staged a.js -W', 'git restore a.js -S -W']) askLocal(c, tool);
+    table('allow', ['git restore --staged a.js'], tool);
+    for (const c of ['git restore a.js --staged', 'git restore src/a.js\ngit log -S foo --oneline', 'git restore src/a.js\nls -S',
+      'git restore src/a.js\nsort -S 1M x', 'git restore src/a.js # see -S', 'git restore src/a.js # -S',
+      'git restore src/a.js\nSelect-String -Path x -Pattern y -SimpleMatch', 'git restore -sStaging a.js']) askLocal(c, tool);
+    table('allow', ['git restore -sHEAD --staged a.js'], tool);
+    sameAsk('cmd /c "git checkout ."', 'git checkout .', tool);
+    sameAsk('cmd /c "git restore -- ."', 'git checkout .', tool);
+    for (const c of ['git checkout -- src/a.js', 'git checkout HEAD -- src/a.js']) askLocal(c, tool);
+    table('allow', ['git checkout main', 'git checkout -b x', 'git checkout x'], tool);
+    for (const c of ['git restore src/a.js', 'git restore -- src/a.js', 'git restore --source=HEAD~1 src/a.js', 'git restore --staged --worktree src/a.js']) askLocal(c, tool);
+    table('allow', ['git restore --staged src/a.js', 'git restore -S src/a.js'], tool);
+    timedRun('restore x repeated', rep('git restore x '), 'ask', tool, LOCAL);
+    timedRun('checkout -- x repeated', rep('git checkout -- x '), 'ask', tool, LOCAL);
+  }
+  table('allow', ['git reset HEAD~1', 'git reset --soft HEAD~1', 'git reset --mixed HEAD~1']);
+  table('ask', ['git reset --hard HEAD~1']);
 }
