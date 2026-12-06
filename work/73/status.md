@@ -5,3 +5,5 @@ log:
 - 2026-12-06 ba round 1 44K questions (2); SM answered with recommendations under blanket approval
 - 2026-12-06 ba round 2 done, 10 criteria; checkpoint passed under blanket backlog approval
 - 2026-12-06 explorer dispatched
+- 2026-12-06 explorer done
+- 2026-12-06 architect dispatched
