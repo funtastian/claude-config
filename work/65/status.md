@@ -7,3 +7,5 @@ log:
 - 2026-12-06 architect done (8 tasks, 10/10); dev round 1 dispatched in parallel with #72
 - 2026-12-06 dev round 1 60K
 - 2026-12-06 tester dispatched (dev HEAD 9441d10)
+- 2026-12-06 tester round 1 25K pass 10/10
+- 2026-12-06 reviewer round 1 dispatched
