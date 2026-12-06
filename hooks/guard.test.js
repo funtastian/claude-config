@@ -369,6 +369,7 @@ table('ask', ['git rm -r --cached . && git add . && git commit -m "untrack" && g
 table('deny', [
   '"rm" -rf "a;b" /', '"rm" -rf a\\;b /', '"rm" -rf $(cd x; pwd) /', '"rm" -rf x \\' + NL + '/',
   `cat <<EOF${NL}'${NL}EOF${NL}"rm" -rf ' ; ' /`, `echo x # '${NL}"rm" -rf ' ; ' /`,
+  '"rm" -rf >|log ~', 'rm -r --force >| log /', '"rm" -rf $[1|1] ~',
 ]);
 table('deny', ['Remove-Item -Force x,' + NL + 'C:\\ -Recurse', '"rm" -rf \u2018a;b\u2019 /'], 'PowerShell');
 

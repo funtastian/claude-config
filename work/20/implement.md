@@ -12,11 +12,17 @@ Added `deleteDeny(text, ps)` to hooks/guard.js (Option C): one linear, quote-tra
 - Linearity: 9 timing rows on ~500 KB inputs, each < 2 s → task 7 `scanTimed` rows
 
 ## Verification
-node --test hooks/guard.test.js → 382 passed, 0 failed (1 pre-existing skipped)
+node --test hooks/ → 405 passed, 0 failed (1 pre-existing skipped)
 
 ## Deviations
 - Task 5 code (the `ri` kind) landed in the task 4 commit because both kinds share one table-driven `markWord`; its tests were written and seen red first.
 - The clean-text pass also treats `#` anywhere (not only comments) as unclean, per the design list.
+
+## Review round 2
+- [Important] `>|` noclobber redirect read as a pipe → fixed: `|` right after `>` is no separator; deny rows `"rm" -rf >|log ~`, `rm -r --force >| log /` (red first, 2 red)
+- [Minor] `$[` arithmetic → fixed: `$[` is unclean in isCleanText; deny row `"rm" -rf $[1|1] ~` (red first)
+- [Minor] header comment → fixed: one line about the delete scan
+- [Minor] per-kind table refactor → skipped (optional, per SM)
 
 ## Out of scope
 - The unchanged deny regexes are super-linear on hostile input (guard.js deny[0], deny[1], deny[2]); see design.md Out of scope.

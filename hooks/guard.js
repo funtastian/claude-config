@@ -6,6 +6,7 @@
 // Text that only *mentions* a dangerous pattern (quoted arguments and heredoc bodies of print/search commands) is masked out
 // before matching, but only when every command in the call is such a text command. An error while masking means the
 // original command text is judged (fail closed); it never turns into a pass-through.
+// Recursive deletes (rm, rd/rmdir, Remove-Item) of a root or home target are found by a word scan (deleteDeny); text the scan cannot model is scanned as a whole (fails closed).
 
 const dangerTarget = String.raw`(\s|=|^)("|')?(/|~|~/|\$HOME|\$env:USERPROFILE|\$env:HOMEDRIVE|\*|\.|\.\.|[A-Za-z]:\\?|[A-Za-z]:/|/c/?|/\*)("|')?(\s|;|&|\||$)`;
 const R = (s) => new RegExp(s, 'i'); // PowerShell -match is case-insensitive
@@ -209,6 +210,7 @@ function isCleanText(text, ps) {
     if (c === '<' && next === '<') return false;
     if ((c === '$' || c === '@') && (next === "'" || (c === '@' && next === '"'))) return false;
     if (c === '-' && next === '-' && text[i + 2] === '%') return false;
+    if (c === '$' && next === '[') return false; // legacy arithmetic $[ ... ] hides separators
   }
   return quote === null;
 }
@@ -236,7 +238,7 @@ function deleteDeny(text, ps) {
     const c = text[i];
     if (c === '"' || c === "'") { if (quote === null) quote = c; else if (quote === c) quote = null; continue; }
     if (quote !== null) continue;
-    const sep = c === ';' || c === '|' || (c === '\n' && !ps) ||
+    const sep = c === ';' || (c === '|' && text[i - 1] !== '>') || (c === '\n' && !ps) ||
       (c === '&' && !'<>'.includes(text[i - 1] ?? 'x') && !'<>'.includes(text[i + 1] ?? 'x'));
     if (sep) { runs.rm = null; runs.ri = null; if (c !== ';') runs.rd = null; }
   }
