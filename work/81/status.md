@@ -6,3 +6,5 @@ log:
 - 2026-12-06 explorer dispatched
 - 2026-12-06 explorer round 1 48K
 - 2026-12-06 architect round 1 dispatched
+- 2026-12-06 architect round 1 done, 9 tasks, coverage 9/9
+- 2026-12-06 dev round 1 dispatched
