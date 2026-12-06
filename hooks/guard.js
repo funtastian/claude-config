@@ -6,6 +6,7 @@
 // Text that only *mentions* a dangerous pattern (quoted arguments and heredoc bodies of print/search commands) is masked out
 // before matching, but only when every command in the call is such a text command. An error while masking means the
 // original command text is judged (fail closed); it never turns into a pass-through.
+// Recursive deletes (rm, rd/rmdir, Remove-Item) of a root or home target are found by a word scan (deleteDeny); text the scan cannot model is scanned as a whole (fails closed).
 
 const dangerTarget = String.raw`(\s|=|^)("|')?(/|~|~/|\$HOME|\$env:USERPROFILE|\$env:HOMEDRIVE|\*|\.|\.\.|[A-Za-z]:\\?|[A-Za-z]:/|/c/?|/\*)("|')?(\s|;|&|\||$)`;
 const R = (s) => new RegExp(s, 'i'); // PowerShell -match is case-insensitive
@@ -129,6 +130,121 @@ const deny = [
   [R(String.raw`:\(\)\s*\{\s*:\|:&\s*\};:`), 'Fork bomb'],
 ];
 
+// ---- recursive delete scan ------------------------------------------------------------------------------------------
+// `deleteDeny(text, ps)` returns a deny reason or null. It reads the text once, left to right, as a stream of words and does not
+// care where commands start: quotes, commas, `=`, parentheses, braces, redirects, separators and backticks are only word breaks,
+// so words inside quotes, subshells and substitutions are seen. A delete word (rm, rd, rmdir, Remove-Item) opens a "run" for its
+// kind; every later word marks the run recursive, force or target; a complete run denies. No regex runs in the loop.
+const DELETE_KINDS = {
+  rm: 'Recursive force delete of a root, home or wildcard path',
+  rd: 'Recursive delete of a drive root',
+  ri: 'Recursive force Remove-Item of a root, home or wildcard path',
+};
+const TARGETS = new Set(['/', '/*', '~', '~/', '$home', '*', '.', '..', '$env:userprofile', '$env:homedrive', '/c', '/c/']);
+
+function isBreakChar(c) {
+  const k = c.charCodeAt(0);
+  if (k <= 32) return k === 32 || (k >= 9 && k <= 13);
+  if (k === 0xa0 || k === 0x2028 || k === 0x2029 || k === 0xfeff || k === 0x1680 || k === 0x202f || k === 0x205f || k === 0x3000) return true;
+  if (k >= 0x2000 && k <= 0x200a) return true;
+  if (k >= 0x2018 && k <= 0x201e) return true;
+  return c === '"' || c === "'" || c === ',' || c === '=' || c === ';' || c === '&' || c === '|' || c === '(' || c === ')' ||
+    c === '{' || c === '}' || c === '<' || c === '>' || c === '`';
+}
+
+function deleteKind(w) {
+  let b = w.slice(Math.max(w.lastIndexOf('/'), w.lastIndexOf('\\')) + 1);
+  if (b.length > 15) return null;
+  b = b.toLowerCase();
+  if (b.endsWith('.exe')) b = b.slice(0, -4);
+  return b === 'rm' ? 'rm' : b === 'rd' || b === 'rmdir' ? 'rd' : b === 'remove-item' ? 'ri' : null;
+}
+
+function isTarget(w, noSlash) {
+  if (w.length > 16) return false;
+  const l = w.toLowerCase();
+  if (TARGETS.has(l)) return !(noSlash && l[0] === '/');
+  return (l.length === 2 || (l.length === 3 && (l[2] === '\\' || l[2] === '/'))) && l[1] === ':' && l[0] >= 'a' && l[0] <= 'z';
+}
+
+// Per-kind word classification: marks the run recursive / force / target.
+function markWord(kind, run, w) {
+  if (kind === 'rm') {
+    if (w.length >= 3 && w[0] === '-' && w[1] === '-') {
+      const name = w.length <= 11 ? w.slice(2).toLowerCase() : '';
+      if (name && 'recursive'.startsWith(name)) run.rec = true;
+      if (name && 'force'.startsWith(name)) run.force = true;
+    } else if (w.length >= 2 && w[0] === '-' && w[1] !== '-') {
+      if (w.includes('r') || w.includes('R')) run.rec = true;
+      if (w.includes('f') || w.includes('F')) run.force = true;
+    } else if (isTarget(w, false)) run.target = true;
+  } else if (kind === 'rd') {
+    // cmd switches are /s /q ...; "/s/q" and "/q/s" are one word.
+    if (w[0] === '/' && w.length <= 16 && w.toLowerCase().split('/').includes('s')) run.rec = true;
+    else if (isTarget(w, true)) run.target = true;
+  } else if (w.length >= 2 && w[0] === '-' && w[1] !== '-') {
+    const colon = w.indexOf(':');
+    const name = (colon < 0 ? w : w.slice(0, colon)).slice(1);
+    if (name && name.length <= 7) {
+      const l = name.toLowerCase();
+      if ('recurse'.startsWith(l)) run.rec = true;
+      if ('force'.startsWith(l)) run.force = true;
+    }
+  } else if (isTarget(w, false)) run.target = true;
+  return run.rec && run.target && (kind === 'rd' || run.force);
+}
+
+// Clean text: separators can be trusted, so a run may close at one. Anything this pass does not model (escapes, grouping,
+// substitution, comments, heredocs, here-strings, typographic quotes, an unterminated quote) makes the text unclean, and an
+// unclean text is scanned as a whole: no run ever closes (fails closed).
+function isCleanText(text, ps) {
+  let quote = null;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    const k = c.charCodeAt(0);
+    if (k >= 0x2018 && k <= 0x201e) return false;
+    if (c === '"' || c === "'") { if (quote === null) quote = c; else if (quote === c) quote = null; continue; }
+    if (c === '\x60' || c === '(' || c === ')' || c === '{' || c === '}' || c === '#') return false;
+    if (c === '\\' && !ps) return false;
+    const next = text[i + 1];
+    if (c === '<' && next === '<') return false;
+    if ((c === '$' || c === '@') && (next === "'" || (c === '@' && next === '"'))) return false;
+    if (c === '-' && next === '-' && text[i + 2] === '%') return false;
+    if (c === '$' && next === '[') return false; // legacy arithmetic $[ ... ] hides separators
+  }
+  return quote === null;
+}
+
+function deleteDeny(text, ps) {
+  const runs = { rm: null, rd: null, ri: null };
+  const onWord = (w) => {
+    const kind = deleteKind(w);
+    if (kind) { if (!runs[kind]) runs[kind] = { rec: false, force: false, target: false }; return null; }
+    for (const k of ['rm', 'rd', 'ri']) if (runs[k] && markWord(k, runs[k], w)) return k;
+    return null;
+  };
+  const n = text.length;
+  const clean = isCleanText(text, ps);
+  let quote = null;
+  let ws = -1;
+  for (let i = 0; i <= n; i++) {
+    if (i < n && !isBreakChar(text[i])) { if (ws < 0) ws = i; continue; }
+    if (ws >= 0) {
+      const k = onWord(text.slice(ws, i));
+      ws = -1;
+      if (k) return DELETE_KINDS[k];
+    }
+    if (!clean || i >= n) continue;
+    const c = text[i];
+    if (c === '"' || c === "'") { if (quote === null) quote = c; else if (quote === c) quote = null; continue; }
+    if (quote !== null) continue;
+    const sep = c === ';' || (c === '|' && text[i - 1] !== '>') || (c === '\n' && !ps) ||
+      (c === '&' && !'<>'.includes(text[i - 1] ?? 'x') && !'<>'.includes(text[i + 1] ?? 'x'));
+    if (sep) { runs.rm = null; runs.ri = null; if (c !== ';') runs.rd = null; }
+  }
+  return null;
+}
+
 function respond(decision, reason) {
   process.stdout.write(JSON.stringify({
     hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: decision, permissionDecisionReason: reason },
@@ -138,6 +254,9 @@ function respond(decision, reason) {
 // Deny list first, then ask list. Returns [decision, reason] or null.
 function decide(text, ps) {
   for (const [re, why] of deny) if (re.test(text)) return ['deny', `Blocked by guard hook: ${why}. If you really mean it, run it yourself.`];
+  let del;
+  try { del = deleteDeny(text, ps); } catch { del = DELETE_KINDS.rm; } // fail closed: a crash must not mean "no decision"
+  if (del) return ['deny', `Blocked by guard hook: ${del}. If you really mean it, run it yourself.`];
   const why = gitAsk(text, ps);
   if (why) return ['ask', `Guard hook: ${why}.`];
   return null;

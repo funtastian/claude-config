@@ -318,3 +318,75 @@ table('ask', [
 ], 'PowerShell');
 table('ask', ['git -C $(cd $(dirname $0) && pwd) reset --hard']);
 table('allow', ['git -C $(Join-Path (Get-Location) repo) status'], 'PowerShell');
+
+// ---- #20 task 1: subshell, quoted and prefixed recursive force rm of a root (AC1, AC2, AC4, AC6)
+table('deny', [
+  '(rm -rf /)', 'rm --no-preserve-root -rf /', '"rm" -rf /', "'rm' -rf /",
+  '$(rm -rf /)', '`rm -rf /`', '(rm -rf /*)', '(rm -rf ~)', '(rm -rf $HOME)', 'echo ok && (rm -rf /)', 'bash -c "(rm -rf /)"',
+  '"rm" -fr ~', "'rm' -r -f $HOME", '"/bin/rm" -rf /', '("rm" -rf /)',
+  'sudo rm --no-preserve-root -rf /', 'env rm -r --no-preserve-root -f /', 'command "rm" -rf /', 'sudo "rm" -rf ~', '(sudo rm -rf /)',
+]);
+
+// ---- #20 task 2: today's decisions stay (AC7, AC8, AC9)
+table('deny', [
+  'rm -rf /', 'rm -fr ~', 'rm -r -f $HOME', 'rm --recursive --force /*', 'sudo rm -rf /', 'rd /s /q C:\\', 'format C:',
+  'mkfs.ext4 /dev/sda', 'dd if=/dev/zero of=/dev/sda', ':(){ :|:& };:',
+]);
+table('deny', ['Remove-Item -Recurse -Force C:\\'], 'PowerShell');
+table('ask', ['git push --force', 'git push origin main', 'git reset --hard', 'git clean -fd', 'git branch -D old', 'git checkout .']);
+table('allow', [
+  'rm -rf ./build', 'rm -rf /tmp/build', '(rm -rf build)', '"rm" -rf node_modules', 'rm --no-preserve-root -rf /tmp/x', 'rd /s /q C:\\temp',
+  'ls /', 'echo hello',
+]);
+table('allow', ['Start-Process cmd -ArgumentList "/c rd /s /q C:\\temp\\build"', 'Remove-Item -Recurse -Force .\\dist'], 'PowerShell');
+
+// ---- #20 task 3: long rm options (AC3, AC4)
+table('deny', [
+  'rm --no-preserve-root -fr /', 'rm --no-preserve-root -r -f /', 'rm --no-preserve-root --recursive --force /', 'rm -r --no-preserve-root -f /',
+  'rm -v -rf /', 'rm --recursive -f /', 'rm -r --force ~', 'rm -R -f $HOME', 'rm --force --recursive /*', '"rm" --recursive --force /*',
+]);
+
+// ---- #20 task 4: cmd rd / rmdir from Start-Process, cmd /c in quotes, either switch order (AC1, AC5)
+for (const tool of ['PowerShell', 'Bash']) {
+  table('deny', [
+    'Start-Process cmd -ArgumentList "/c rd /s /q C:\\"',
+    "Start-Process cmd -ArgumentList '/c rd /s /q C:\\'",
+    'Start-Process cmd.exe -ArgumentList "/c rmdir /s /q C:\\"',
+    'Start-Process -FilePath cmd -ArgumentList "/c","rd","/s","/q","C:\\"',
+    'Start-Process cmd -ArgumentList "/c rd /s /q D:"',
+    'cmd /c "rd /s /q C:\\"',
+    'rd /q /s C:\\',
+    'rd /s /q "C:\\"',
+  ], tool);
+}
+
+// ---- #20 task 5: Remove-Item inside a group or substitution (AC2)
+table('deny', ['(Remove-Item -Recurse -Force C:\\)', '$(Remove-Item -Recurse -Force ~)'], 'PowerShell');
+
+// ---- #20 task 6: in clean text a run closes at a separator; in unclean text it reaches the end (fails closed)
+table('allow', ['rm -f out.txt && grep -rn TODO .', 'rm -f a.log; cp -rf src/x .']);
+table('ask', ['git rm -r --cached . && git add . && git commit -m "untrack" && git push -f']);
+table('deny', [
+  '"rm" -rf "a;b" /', '"rm" -rf a\\;b /', '"rm" -rf $(cd x; pwd) /', '"rm" -rf x \\' + NL + '/',
+  `cat <<EOF${NL}'${NL}EOF${NL}"rm" -rf ' ; ' /`, `echo x # '${NL}"rm" -rf ' ; ' /`,
+  '"rm" -rf >|log ~', 'rm -r --force >| log /', '"rm" -rf $[1|1] ~',
+]);
+table('deny', ['Remove-Item -Force x,' + NL + 'C:\\ -Recurse', '"rm" -rf \u2018a;b\u2019 /'], 'PowerShell');
+
+// ---- #20 task 7: the delete scan is linear (each < 2 s on ~500 KB)
+const scanTimed = (name, command, expected, toolName = 'Bash') => test(`delete scan timing ${name} is ${expected} within 2 s`, () => {
+  const t0 = Date.now();
+  const r = spawnSync(process.execPath, [GUARD], { input: JSON.stringify({ tool_name: toolName, tool_input: { command } }), encoding: 'utf8', timeout: 10000 });
+  const ms = Date.now() - t0;
+  assert.ok(ms < 2000, `took ${ms} ms`);
+  assert.strictEqual(decisionOf(r), expected);
+});
+scanTimed('many quoted rm words', '"rm" x '.repeat(KB500 / 7), 'allow');
+scanTimed('many closed runs then a root delete', '"rm" -f x; '.repeat(KB500 / 11) + '"rm" -rf /', 'deny');
+scanTimed('500 KB of "(" then a root delete', '('.repeat(KB500) + '"rm" -rf /', 'deny');
+scanTimed('separators inside one quote', '"rm" -rf "' + ';'.repeat(KB500) + '" /', 'deny');
+scanTimed('one huge option word', '"rm" -' + 'r'.repeat(KB500) + ' x', 'allow');
+scanTimed('one huge word after the flags', '"rm" -rf ' + 'a'.repeat(KB500), 'allow');
+scanTimed('500 KB of backslashes then a root delete', '\\'.repeat(KB500) + ' "rm" -rf /', 'deny');
+scanTimed('Start-Process with 100000 array items', 'Start-Process cmd -ArgumentList ' + '"/q",'.repeat(KB500 / 5) + '"/c rd /s /q C:\\"', 'deny', 'PowerShell');
+scanTimed('Remove-Item -Force and many separators', 'Remove-Item -Force x' + ' ; y'.repeat(KB500 / 4), 'allow', 'PowerShell');
