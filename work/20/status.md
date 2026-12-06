@@ -7,3 +7,4 @@ log:
 - 2026-12-06 design done (3 options, 7 tasks, 10/10); dev round 1 dispatched
 - 2026-12-06 dev round 1 65K; tester dispatched
 - 2026-12-06 tester round 1 pass 10/10; reviewer dispatched
+- 2026-12-06 reviewer round 1 80K changes-requested (>| redirect); dev round 2 dispatched
