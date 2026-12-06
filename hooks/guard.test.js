@@ -864,3 +864,30 @@ scanTimed('home with trailing separator repeated, ending in a home delete', 'rm 
 scanTimed('attached grep -e repeated', "grep -rl -e'x' . ; ".repeat(KB500 / 19) + "grep -rl -e'x' . | xargs rm -rf", 'allow');
 scanTimed('attached grep -e repeated, ending in an empty one', "grep -rl -e'x' . ; ".repeat(KB500 / 19) + "grep -rl -e'' . | xargs rm -rf", 'deny');
 scanTimed('grep -e with a long space run', "grep -rl -e" + ' '.repeat(KB500) + "'' . | xargs rm -rf", 'deny');
+
+// ==== #84: git rules: checkout paths then -f, --pathspec-from-file, quoted -f, switch quoted -f; -C / -B stay quiet ====
+{
+  const PS84 = 'PowerShell';
+  const rep84 = (s) => s.repeat(Math.ceil(KB500 / s.length));
+  const LC84 = 'local changes';
+  for (const tool of ['Bash', PS84]) {
+    const asks = (cmds) => { for (const c of cmds) test(`#84 ${tool} ask: ${JSON.stringify(c)}`, () => { const r = run(c, tool); assert.strictEqual(decisionOf(r), 'ask'); assert.ok(reasonOf(r).includes(LC84), reasonOf(r)); }); };
+    // checkout: force flag after paths, --pathspec-from-file, quoted force
+    asks(['git checkout main a.js -f', 'git checkout main a.js b.js -f', 'git checkout HEAD a.js --force', 'git -C x checkout main a.js -f']);
+    asks(['git checkout --pathspec-from-file=list.txt', 'git checkout HEAD --pathspec-from-file=list.txt', 'git checkout --pathspec-from-file list.txt']);
+    asks(['git checkout "-f" main', "git checkout '-f' main", 'git checkout "--force" main', 'git checkout main a.js "-f"', "git checkout main a.js '--force'"]);
+    // switch: quoted force
+    asks(['git switch "-f" main', "git switch '-f' main", 'git switch "--force" main']);
+    // -C / -B: no rule (the reflog keeps the old tip, the working tree is untouched); everyday commands stay quiet
+    table('allow', ['git switch -C feature', 'git switch -C feature origin/main', 'git checkout -B feature', 'git checkout -B feature HEAD~1'], tool);
+    table('allow', ['git checkout main', 'git checkout -b fix-login', 'git checkout -q main', 'git checkout "main"', 'git switch main', 'git switch -c feature', 'git switch "main"'], tool);
+    // linear on hostile input
+    timedRun('84 checkout a b repeated + -f', rep84('git checkout a b ') + '-f', 'ask', tool, LC84);
+    timedRun('84 checkout a b repeated + "-f"', rep84('git checkout a b ') + '"-f"', 'ask', tool, LC84);
+    timedRun('84 checkout a b repeated', rep84('git checkout a b '), 'allow', tool);
+    timedRun('84 checkout "x" repeated', rep84('git checkout "x" '), 'allow', tool);
+    timedRun('84 checkout --pathspec-from-file=x repeated', rep84('git checkout --pathspec-from-file=x '), 'ask', tool, LC84);
+    timedRun('84 switch "x" repeated', rep84('git switch "x" '), 'allow', tool);
+    timedRun('84 switch "x" repeated + "-f"', rep84('git switch "x" ') + '"-f"', 'ask', tool, LC84);
+  }
+}

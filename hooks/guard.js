@@ -27,7 +27,8 @@ const gitRules = [
   // Case-sensitive on purpose: -D force-deletes, lowercase -d is the safe delete (and only a lowercase `git`).
   [new RegExp(String.raw`branch\s+-D\b`, 'y'), 'Force-deleting a branch', true],
   [new RegExp(String.raw`(checkout|restore)\s+(--\s+)?\.(\s|$|\)|")`, 'iy'), 'Discarding all local changes'],
-  [/checkout\s/iy, 'Discarding local changes to files', false, (text, end) => checkoutDiscards(text, end)],
+  // No rule for `checkout -B` / `switch -C` (branch reset): the reflog keeps the old tip and the working tree is untouched; a force flag still asks.
+  [/checkout\s/iy, 'Discarding local changes to files', false, (text, end, ctx) => checkoutDiscards(text, end, ctx)],
   [/restore\s/iy, 'Discarding local changes to files', false, (text, end, ctx) => restoreDiscards(text, end, ctx.ps)],
   [/switch\s/iy, 'git switch --discard-changes / --force discards local changes', false, (text, end, ctx) => switchDiscards(text, end, ctx.ps)],
   [/stash\s+(drop|clear)\b/iy, 'git stash drop / clear permanently deletes stashed changes'],
@@ -47,11 +48,13 @@ function nextWord(text, i) {
 const shortLetters = (w) => { const m = /^-([a-zA-Z]*)/.exec(w); return w[1] !== '-' && m ? m[1] : null; };
 // A clean force token: one whitespace char, then `--force` or `-` + letters other than f/F + f/F (a short group holding f).
 const CLEAN_FORCE_TOKEN = /\s(?:--force|-[a-eg-zA-EG-Z]*[fF])/y;
-// Start index of the last clean force token in the text, or -1 (scanned right to left, once per text, by ctx.lastCleanForce).
-function lastCleanForceIn(text) {
+// Same for checkout, plus the whole-word quoted forms ("-f", '-f', "--force", '--force') ending at whitespace, a separator or the end.
+const CHECKOUT_FORCE_TOKEN = /\s(?:--force|-[a-eg-zA-EG-Z]*[fF]|"-f"(?![^\s;&|()<>])|'-f'(?![^\s;&|()<>])|"--force"(?![^\s;&|()<>])|'--force'(?![^\s;&|()<>]))/y;
+// Start index of the last force token in the text, or -1 (scanned right to left, once per text, cached in ctx).
+function lastTokenIn(text, token) {
   for (let p = text.length - 1; p >= 0; p--) {
-    CLEAN_FORCE_TOKEN.lastIndex = p;
-    if (CLEAN_FORCE_TOKEN.test(text)) return p;
+    token.lastIndex = p;
+    if (token.test(text)) return p;
   }
   return -1;
 }
@@ -71,7 +74,8 @@ function cleanForces(text, i, ctx) {
   }
   return true;
 }
-function checkoutDiscards(text, i) {
+const quotedForceWord = (w) => w === '"-f"' || w === "'-f'" || w === '"--force"' || w === "'--force'";
+function checkoutDiscards(text, i, ctx) {
   let commits = 0;
   for (let k = 0; k < MAX_GIT_OPTIONS; k++) {
     const r = nextWord(text, i);
@@ -79,9 +83,11 @@ function checkoutDiscards(text, i) {
     const w = text.slice(r[0], r[1]);
     i = r[1];
     if (w === '--') return nextWord(text, i) !== null;
+    if (quotedForceWord(w)) return true;
     if (w[0] === '-') {
-      if (forceWord(w, 'b')) return true;
-    } else if (++commits > 1) return false;
+      if (forceWord(w, 'b') || w === '--pathspec-from-file' || w.startsWith('--pathspec-from-file=')) return true;
+    // git reads options after paths too: a force token anywhere later in the text asks (fail closed).
+    } else if (++commits > 1) return ctx.lastCheckoutForce() > r[0];
   }
   return true;
 }
@@ -150,6 +156,7 @@ function switchDiscards(text, i, ps) {
     const w = text.slice(r[0], r[1]);
     i = r[1];
     if (w === '--') return false;
+    if (quotedForceWord(w)) return true;
     if (w[0] !== '-') { if (++words > 2) return false; continue; }
     if (longAbbrev(w, '--discard-changes') || forceWord(w, 'c')) return true;
   }
@@ -292,7 +299,8 @@ function gitScan(text, ps) {
   let forceAhead = null;
   let mainAhead = null;
   let cleanForceAt = null;
-  const ctx = { ps, lastCleanForce: () => (cleanForceAt ??= lastCleanForceIn(text)) };
+  let checkoutForceAt = null;
+  const ctx = { ps, lastCleanForce: () => (cleanForceAt ??= lastTokenIn(text, CLEAN_FORCE_TOKEN)), lastCheckoutForce: () => (checkoutForceAt ??= lastTokenIn(text, CHECKOUT_FORCE_TOKEN)) };
   const rules = [
     [/push\b/iy, 'Force push rewrites remote history (use --force-with-lease if you must)', false, (p) => (forceAhead ??= aheadTable(text, FORCE_TOKEN))[p + 4] === 1],
     [/push\b/iy, 'Pushing directly to main/master', false, (p) => (mainAhead ??= aheadTable(text, MAIN_TOKEN))[p + 4] === 1],
