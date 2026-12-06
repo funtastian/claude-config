@@ -37,7 +37,7 @@ const gitRules = [
 const isSep = (c) => c === ';' || c === '&' || c === '|' || c === '(' || c === ')' || c === '<' || c === '>';
 function nextWord(text, i) {
   const n = text.length;
-  // Same whitespace class as the regex rules (`\s`): PowerShell also splits words at Unicode spaces such as NBSP.
+  // Same whitespace class as the regex rules (`\s`).
   while (i < n && /\s/.test(text[i])) i++;
   if (i >= n || isSep(text[i])) return null;
   let e = i;
@@ -91,8 +91,8 @@ function forceWord(w, valueLetter) {
   if (longAbbrev(w, '--force')) return true;
   const l = shortLetters(w);
   if (l === null) return false;
-  const g = l.split(new RegExp(`[${valueLetter}${valueLetter.toUpperCase()}]`))[0];
-  return /[fF]/.test(g);
+  const v = l.search(valueLetter === 'b' ? /[bB]/ : /[cC]/);
+  return /[fF]/.test(v < 0 ? l : l.slice(0, v));
 }
 // Like nextWord, but the restore arguments also end at a newline or a comment: later lines are other commands.
 function restoreWord(text, i, ps) {
@@ -104,7 +104,6 @@ function restoreWord(text, i, ps) {
     }
     // Bash: a backslash right before a newline joins the lines, so the arguments go on.
     if (ps === false && text[i] === '\\' && text[i + 1] === '\n') i += 2;
-    else if (ps === false && text[i] === '\\' && text[i + 1] === '\r' && text[i + 2] === '\n') i += 3;
     else break;
   }
   if (i < n && text[i] === '#') return null;
@@ -157,20 +156,13 @@ function switchDiscards(text, i, ps) {
   return true;
 }
 const isSpace = (c) => c === ' ' || c === '\t' || c === '\n' || c === '\r' || c === '\v' || c === '\f';
-// Word break in the git rules: exactly the JS `\s` set (PowerShell also splits words at Unicode spaces such as NBSP), as char-code tests.
-function isGitSpace(ch) {
-  const c = ch.charCodeAt(0);
-  return c === 0x20 || (c >= 0x09 && c <= 0x0D) || c === 0xA0 || c === 0x1680 || (c >= 0x2000 && c <= 0x200A) || c === 0x2028 || c === 0x2029 ||
-    c === 0x202F || c === 0x205F || c === 0x3000 || c === 0xFEFF;
-}
-
 // End index of the word starting at i, or -1 if it cannot be parsed (unterminated quote, $( without ")" ).
 // Bash: backslash escapes any next character, a backtick pair is a substitution. PowerShell: backtick escapes, backslash is plain.
 function gitWordEnd(s, i, ps, limit) {
   const n = limit === undefined ? s.length : limit;
   while (i < n) {
     const c = s[i];
-    if (isGitSpace(c)) return i;
+    if (isSpace(c)) return i;
     if (c === '"') {
       i++;
       for (;;) {
@@ -179,7 +171,7 @@ function gitWordEnd(s, i, ps, limit) {
         if (d === '"') { i++; break; }
         if (d === '\\' || d === '`') {
           // A backslash right before the closing quote at the end of a word ("C:\repo\") closes it (PowerShell reading, revealing more words).
-          if (s[i + 1] === '"' && (i + 2 >= n || isGitSpace(s[i + 2]))) { i += 2; break; }
+          if (s[i + 1] === '"' && (i + 2 >= n || isSpace(s[i + 2]))) { i += 2; break; }
           if (i + 1 >= n) return -1;
           i += 2; continue;
         }
@@ -223,7 +215,7 @@ function gitWordEnd(s, i, ps, limit) {
       i++;
       while (i < n) {
         const d = s[i];
-        if (isGitSpace(d) || d === '"' || d === "'" || d === '\\' || d === '`' || (d === '$' && s[i + 1] === "'" && !ps) || (d === '(' && ps) || (d === '$' && s[i + 1] === '(')) break;
+        if (isSpace(d) || d === '"' || d === "'" || d === '\\' || d === '`' || (d === '$' && s[i + 1] === "'" && !ps) || (d === '(' && ps) || (d === '$' && s[i + 1] === '(')) break;
         i++;
       }
     }
@@ -260,7 +252,7 @@ function quoteIdiomView(text) {
 }
 
 // Returns the reason to ask about, or null. The original text is scanned first; the joined view, then the quote-idiom view, only if the earlier ones give no reason.
-function gitAsk(text, ps) {
+function gitAskChain(text, ps) {
   const why = gitScan(text, ps);
   if (why) return why;
   const joined = joinContinuations(text, ps);
@@ -268,6 +260,15 @@ function gitAsk(text, ps) {
   if (why2) return why2;
   const idiom = quoteIdiomView(joined);
   return idiom === joined ? null : gitScan(idiom, ps);
+}
+// PowerShell space view: same length, every char PowerShell's tokenizer reads as a word break (NBSP, U+0085, Unicode separators;
+// not U+FEFF) becomes a space. Scanned as an extra view, so a Unicode space inside an option value never hides the real subcommand.
+const PS_BREAKS = /[\u00A0\u0085\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]/g;
+function gitAsk(text, ps) {
+  const why = gitAskChain(text, ps);
+  if (why) return why;
+  const view = text.replace(PS_BREAKS, ' ');
+  return view === text ? null : gitAskChain(view, ps);
 }
 
 const isLineTerm = (c) => c === '\n' || c === '\r' || c === '\u2028' || c === '\u2029';
@@ -343,7 +344,7 @@ function gitScan(text, ps) {
       if (budget < 0) return GIT_TOO_COMPLEX;
       afterOption = dash;
       pos = end;
-      while (pos < limit && isGitSpace(text[pos])) pos++;
+      while (pos < limit && isSpace(text[pos])) pos++;
     }
     return 'limit';
   };
@@ -353,7 +354,7 @@ function gitScan(text, ps) {
   const wordScan = (lower, p) => {
     let pos = Math.max(p, scannedTo[lower ? 1 : 0]);
     while (pos < n) {
-      while (pos < n && isGitSpace(text[pos])) pos++;
+      while (pos < n && isSpace(text[pos])) pos++;
       if (pos >= n) break;
       for (const [re, why, lowerOnly, ahead] of rules) {
         if (lowerOnly && !lower) continue;
@@ -361,7 +362,7 @@ function gitScan(text, ps) {
         if (re.test(text) && (!ahead || ahead(pos))) return why;
       }
       let e = pos;
-      while (e < n && !isGitSpace(text[e])) e++;
+      while (e < n && !isSpace(text[e])) e++;
       budget -= e - pos;
       if (budget < 0) return GIT_TOO_COMPLEX;
       pos = e;

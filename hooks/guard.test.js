@@ -743,13 +743,25 @@ table('deny', ["find . -regex 'x|' -delete"]);
     sameAsk(' git clean' + NBSP.repeat(100000) + '-f', 'git clean -f', tool);
     timedRun('78 git clean + 3-byte spaces + -f', 'git clean' + '\u3000'.repeat(Math.ceil(KB500 / 3)) + '-f', 'ask', tool, 'untracked');
     // Task 2: Unicode spaces separate words in the git walk (AC1, AC9)
-    for (const S of ['\u00A0', '\u2003', '\u3000', '\uFEFF']) {
+    for (const S of ['\u00A0', '\u2003', '\u3000']) {
       sameAsk('git -C x' + S + 'reset --hard', 'git reset --hard', tool);
       sameAsk('git --no-pager' + S + 'reset --hard', 'git reset --hard', tool);
     }
+    // U+0085 is a PowerShell word break (not a Bash one): ask on PowerShell
+    if (tool === PS78) {
+      for (const c of ['git -C x\u0085reset --hard', 'git reset\u0085--hard', 'git clean\u0085-f', 'git stash\u0085drop', 'git checkout\u0085-f main']) {
+        test(`#78 ${tool} ask: ${JSON.stringify(c)}`, () => { assert.strictEqual(decisionOf(run(c, tool)), 'ask'); });
+      }
+    }
+    // A Unicode space inside an option value never hides the real subcommand (ask on both tools)
+    for (const c of ['git -C my\u00A0dir reset --hard', 'git -c user.name=John\u00A0Doe push --force', 'git -C a\u00A0b clean -fd', 'git -C a\u00A0b checkout .',
+      'git --git-dir a\u00A0b reset --hard', 'git -C a\u3000b push origin main', 'git -C a\uFEFFb reset --hard']) {
+      test(`#78 ${tool} ask: ${JSON.stringify(c)}`, () => { assert.strictEqual(decisionOf(run(c, tool)), 'ask'); });
+    }
     table('allow', ['git -C x status', 'git -C x' + NBSP + 'status'], tool);
     timedRun('78 -C x repeated + reset --hard', rep78('git -C x ') + 'reset --hard', 'ask', tool, 'reset --hard');
-    timedRun('78 ideographic-space git -C x status repeated', rep78('git\u3000-C\u3000x\u3000status\u3000'), 'allow', tool);
+    // one giant ASCII word on the original text: fails closed (too complex), as on BASE, and stays fast
+    timedRun('78 ideographic-space git -C x status repeated', rep78('git\u3000-C\u3000x\u3000status\u3000'), 'ask', tool, 'too complex');
     // Task 3: checkout -f (AC2, AC1, AC9)
     for (const c of ['git checkout -f', 'git checkout -f main', 'git checkout --force main', 'git checkout main -f', 'git -C x checkout -f main', 'git checkout' + NBSP + '-f main']) {
       test(`#78 ${tool} ask: ${JSON.stringify(c)}`, () => { const r = run(c, tool); assert.strictEqual(decisionOf(r), 'ask'); assert.ok(reasonOf(r).includes(LC), reasonOf(r)); });
