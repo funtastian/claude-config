@@ -5,3 +5,5 @@ log:
 - 2026-12-06 ba done; checkpoint under blanket backlog approval; rebased onto 09fe336f0eb0db835c74bbb871027235c7310cf9 after #70; explorer dispatched
 - 2026-12-06 explorer done; architect dispatched
 - 2026-12-06 architect done (8 tasks, 10/10); dev round 1 dispatched in parallel with #72
+- 2026-12-06 dev round 1 60K
+- 2026-12-06 tester dispatched (dev HEAD 9441d10)
