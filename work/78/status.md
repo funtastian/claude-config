@@ -10,3 +10,5 @@ log:
 - 2026-12-06 dev round 1 dispatched
 - 2026-12-06 dev round 1 done
 - 2026-12-06 tester dispatched
+- 2026-12-06 tester pass 10/10
+- 2026-12-06 reviewer round 1 dispatched
