@@ -371,3 +371,21 @@ table('deny', [
   `cat <<EOF${NL}'${NL}EOF${NL}"rm" -rf ' ; ' /`, `echo x # '${NL}"rm" -rf ' ; ' /`,
 ]);
 table('deny', ['Remove-Item -Force x,' + NL + 'C:\\ -Recurse', '"rm" -rf \u2018a;b\u2019 /'], 'PowerShell');
+
+// ---- #20 task 7: the delete scan is linear (each < 2 s on ~500 KB)
+const scanTimed = (name, command, expected, toolName = 'Bash') => test(`delete scan timing ${name} is ${expected} within 2 s`, () => {
+  const t0 = Date.now();
+  const r = spawnSync(process.execPath, [GUARD], { input: JSON.stringify({ tool_name: toolName, tool_input: { command } }), encoding: 'utf8', timeout: 10000 });
+  const ms = Date.now() - t0;
+  assert.ok(ms < 2000, `took ${ms} ms`);
+  assert.strictEqual(decisionOf(r), expected);
+});
+scanTimed('many quoted rm words', '"rm" x '.repeat(KB500 / 7), 'allow');
+scanTimed('many closed runs then a root delete', '"rm" -f x; '.repeat(KB500 / 11) + '"rm" -rf /', 'deny');
+scanTimed('500 KB of "(" then a root delete', '('.repeat(KB500) + '"rm" -rf /', 'deny');
+scanTimed('separators inside one quote', '"rm" -rf "' + ';'.repeat(KB500) + '" /', 'deny');
+scanTimed('one huge option word', '"rm" -' + 'r'.repeat(KB500) + ' x', 'allow');
+scanTimed('one huge word after the flags', '"rm" -rf ' + 'a'.repeat(KB500), 'allow');
+scanTimed('500 KB of backslashes then a root delete', '\\'.repeat(KB500) + ' "rm" -rf /', 'deny');
+scanTimed('Start-Process with 100000 array items', 'Start-Process cmd -ArgumentList ' + '"/q",'.repeat(KB500 / 5) + '"/c rd /s /q C:\\"', 'deny', 'PowerShell');
+scanTimed('Remove-Item -Force and many separators', 'Remove-Item -Force x' + ' ; y'.repeat(KB500 / 4), 'allow', 'PowerShell');
