@@ -339,3 +339,9 @@ table('allow', [
   'ls /', 'echo hello',
 ]);
 table('allow', ['Start-Process cmd -ArgumentList "/c rd /s /q C:\\temp\\build"', 'Remove-Item -Recurse -Force .\\dist'], 'PowerShell');
+
+// ---- #20 task 3: long rm options (AC3, AC4)
+table('deny', [
+  'rm --no-preserve-root -fr /', 'rm --no-preserve-root -r -f /', 'rm --no-preserve-root --recursive --force /', 'rm -r --no-preserve-root -f /',
+  'rm -v -rf /', 'rm --recursive -f /', 'rm -r --force ~', 'rm -R -f $HOME', 'rm --force --recursive /*', '"rm" --recursive --force /*',
+]);

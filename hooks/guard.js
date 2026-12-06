@@ -173,7 +173,11 @@ function deleteDeny(text, ps) {
     if (kind) { if (!runs[kind]) runs[kind] = { rec: false, force: false, target: false }; return null; }
     const run = runs.rm;
     if (run) {
-      if (w.length >= 2 && w[0] === '-' && w[1] !== '-') {
+      if (w.length >= 3 && w[0] === '-' && w[1] === '-') {
+        const name = w.length <= 11 ? w.slice(2).toLowerCase() : '';
+        if (name && 'recursive'.startsWith(name)) run.rec = true;
+        if (name && 'force'.startsWith(name)) run.force = true;
+      } else if (w.length >= 2 && w[0] === '-' && w[1] !== '-') {
         if (w.includes('r') || w.includes('R')) run.rec = true;
         if (w.includes('f') || w.includes('F')) run.force = true;
       } else if (isTarget(w, false)) run.target = true;
