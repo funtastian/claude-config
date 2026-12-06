@@ -122,7 +122,6 @@ function gitAsk(text, ps) {
 }
 
 const deny = [
-  [R(String.raw`\brm\s+(-[a-zA-Z]*r[a-zA-Z]*f|-[a-zA-Z]*f[a-zA-Z]*r|-r\s+-f|-f\s+-r|--recursive\s+--force|--force\s+--recursive)\b.*` + dangerTarget), 'Recursive force delete of a root, home or wildcard path'],
   [R(String.raw`\b(rd|rmdir)\s+/s\b.*\s[A-Za-z]:\\?(\s|$)`), 'Recursive delete of a drive root'],
   [R(String.raw`(^|[;&|]\s*)format(\.com)?\s+[A-Za-z]:|\b(Format-Volume|Clear-Disk|Initialize-Disk)\b|(^|[;&|]\s*)diskpart\b`), 'Disk formatting / partitioning'],
   [R(String.raw`\bmkfs(\.\w+)?\b|\bdd\s+.*of=/dev/`), 'Overwriting a disk device'],
@@ -151,12 +150,19 @@ function isBreakChar(c) {
     c === '{' || c === '}' || c === '<' || c === '>' || c === '`';
 }
 
+const DELETE_NAMES = [['remove-item', 'ri'], ['rmdir', 'rd'], ['rd', 'rd'], ['rm', 'rm']];
 function deleteKind(w) {
-  let b = w.slice(Math.max(w.lastIndexOf('/'), w.lastIndexOf('\\')) + 1);
-  if (b.length > 15) return null;
-  b = b.toLowerCase();
+  // A delete name that ends the word: the whole word, or after a character outside [a-z0-9_] (the regex \b boundary). Only the
+  // last 16 characters are read, so a huge word costs O(1). A word that starts with "-" (docker --rm) is never a delete word.
+  if (w[0] === '-') return null;
+  let b = (w.length > 20 ? w.slice(-20) : w).toLowerCase(); // longer than any name plus ".exe", so a cut tail never starts a name
   if (b.endsWith('.exe')) b = b.slice(0, -4);
-  return b === 'rm' ? 'rm' : b === 'rd' || b === 'rmdir' ? 'rd' : b === 'remove-item' ? 'ri' : null;
+  for (const [name, kind] of DELETE_NAMES) {
+    if (!b.endsWith(name)) continue;
+    const before = b.length - name.length - 1;
+    if (before < 0 || !/[a-z0-9_]/.test(b[before])) return kind;
+  }
+  return null;
 }
 
 function isTarget(w, noSlash) {

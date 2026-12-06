@@ -402,3 +402,10 @@ table('allow', [
   'Remove-Item -Recurse -Force x | Get-ChildItem C:\\',
 ], 'PowerShell');
 table('deny', ['Remove-Item -Recurse -Force x; Remove-Item -Recurse -Force C:\\'], 'PowerShell');
+
+// ---- #70 task 2: rm rule is linear and stops at separators
+table('allow', ['rm -rf build 2>/dev/null; ls ~', 'rm -rf build && ls /', 'rm -rf build | ls ~']);
+table('deny', ['rm -rf build; rm -rf /', 'rm -rf "a;b" /']);
+const RM = 'rm -rf x ';
+scanTimed('rm repeated, harmless target (AC2)', RM.repeat(KB500 / RM.length), 'allow');
+scanTimed('rm repeated, ending in a root (AC2)', RM.repeat(KB500 / RM.length) + 'rm -rf /', 'deny');
