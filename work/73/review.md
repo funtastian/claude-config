@@ -1,59 +1,38 @@
-# Review #73 (round 2)
-VERDICT: changes-requested
+# Review #73 (round 3)
+VERDICT: approve
 
 ## Checks
-- `node --test hooks/` (all hook tests) → 692 tests, 691 pass, 0 fail, 1 skipped (pre-existing statusline skip)
-- `node --check hooks/guard.js` → ok. There is no lint or build config (no package.json, no eslint config).
-- BASE guard.test.js run against the HEAD guard → 601 tests, 600 pass, 1 fail: only `find . -name '*.tmp' -delete` (the planned AC3 move). AC10 holds for the existing rows.
-- HEAD guard.test.js run against the BASE guard → 16 fail. All 16 are #73 allow rows (11 from round 1, 5 new branch rows), so the regression rows really fail without the fix.
-- Hand-written cases (scratchpad r2/cases.js, 102 cases): every round-1 finding row and every plan AC row matches. The mismatches are listed under Findings and Minor.
-- Differential fuzz BASE vs HEAD `decide`, 100k generated find/grep/Get-ChildItem pipelines with middle stages, `,` `( )`, `|`+NL, NL+`|`, `;`, `&&`, `${...}` and `#` tails: 0 allow→deny, 202 distinct deny→allow shapes. I read all of them. Apart from the PowerShell leading-pipe forms (Finding 2), each is either a filtered `.` that feeds the delete directly, or a delete in a separate statement (the plan's Assumptions allow both).
-- Timing, 500 KB inputs against the new code (in-process, 15 s cap each). Without `[` words: 10 inputs (many `|` stages, many filtered find stages, many `,` or `'('` in a find run, PowerShell NL+`|` chain, `-e` chains, `[ ` as separate words, `[]` pairs). Worst case 232 ms. With one long word of `[` in a find/grep/Get-ChildItem pattern: all 7 inputs time out (> 15 s). See Finding 1.
+- `node --test hooks/` (all hook tests) → 728 tests, 727 pass, 0 fail, 1 skipped (the existing statusline skip)
+- `node --check hooks/guard.js` → ok. The repo has no lint or build config.
+- BASE guard.test.js run against the HEAD guard → 601 tests, 600 pass, 1 fail. The one failure is `find . -name '*.tmp' -delete`, the planned AC3 move. AC10 holds.
+- HEAD guard.test.js run against the BASE guard → 707 tests, 33 fail. All 33 are #73 allow rows, including the 8 new 500 KB timed rows, which assert allow. Every deny row passes at BASE, so the regression rows really depend on the fix.
+- Timing (in-process, 30 inputs of 500 KB): the round-2 set plus inputs aimed at the round-3 code: `[` in find `-name`/`-regex`, grep pattern, grep `-e`, gci `-Include`/`-Include:`/`-Filter`, `]]]...[`, `[x]` repeated, `\a` and `a*` repeated, a quoted `|||`, `a|` in `-regex`, a `-lLlL` cluster, repeated `--inv`, repeated `-print`, PowerShell leading-`|` chains, blank lines, and filtered gci lines. Worst case is 370 ms (`find . -regex [[[...`). BASE takes up to 230 ms on the same inputs. The spawned hook takes 108-216 ms on 5 of them. Finding 1 is fixed.
+- Hand cases: round 2's 102 cases plus 112 new round-3 cases (scratchpad r3/cases.js). Every round-2 finding row matches. All mismatches are listed under Minor, or my expectation was wrong: an unclosed `[` is a literal, so `-name '*['` is a filter; `rm -rf 'a|b'` is a literal target.
+- Differential fuzz, BASE vs round-2 HEAD (ed5aefc) vs HEAD: 2 × 150k generated commands. The generators cover output actions in every position, regex patterns, grep `-l`/`-L`/`--inv`/`--files-without` clusters, quoted `|`, PowerShell leading `|` with 0-4 transform stages, CRLF and blank lines. Results: 0 allow→deny, and **0 commands that round 2 denied and HEAD allows**. Compared with BASE there are 232 and 247 distinct deny→allow shapes. The ones that stay inside one pipeline (14 and 11) all end in a filtered `.`, or are PowerShell parse errors (`-Include -Inc`, `-Exclude |`, a trailing `,`). Every other shape has the delete in a separate statement, which the plan's Assumptions allow.
 
 ## Spec
-- Round-1 Important 1 (find `,` and `( )`) → fixed. All 7 round-1 forms, plus `','` in quotes, now deny (guard.js:525-528, test rows added).
-- Round-1 Important 2 (transform stage between a filtered `.` and the delete) → fixed for `|` and `|`+NL in both shells: `Select-Object -ExpandProperty Directory`, `% Directory`, `Split-Path`, `xargs dirname`, `xargs -n1 dirname | sort -u` all deny. Not fixed for the PowerShell leading-pipe form (Finding 2).
-- Round-1 Minor isFilterPattern (`.+`, `[a-z]*`, empty, `-e ''`) → fixed, but the new regex is quadratic (Finding 1). Other match-everything patterns remain (Minor).
-- Round-1 Minor bash `${PWD:0:1}` → fixed: `ls / && rm -rf ${PWD:0:1}` and the quoted form deny. PowerShell `${env:HOME}` stays clean (allow row added).
-- Round-1 Minor missing branch rows → fixed: rows for `-not`, `-or`, `-iname ... -or`, `--files-with-matches`, `-Include:value`, `-Filter`, `-Filter:value`, `-Inc`.
-- AC1-AC3, AC7, AC9 everyday forms → still allowed (all plan rows, plus `find . -type d -name node_modules -prune -exec rm -rf {} +`, `find . -name '*.pyc' -o -name '*.pyo' | xargs rm -f`, `find . -name "*.log" -mtime +7 -delete`, `Get-ChildItem . -Recurse -Filter *.log | Remove-Item -Force`, `Get-ChildItem -Path . -Recurse -Include bin,obj -Directory | Remove-Item -Recurse -Force`, and the filtered Get-ChildItem with `|`+NL or NL+`|` straight into Remove-Item).
-- AC4, AC5, AC6, AC8 → met (all listed rows deny).
-- AC10 → met for the suite. Not met for the plan's Expected ("commands whose delete reaches ... the whole current folder are still denied"): see Findings 2 and 3.
-- Design constraint "the scan must stay linear; 500 KB inputs < 2 s" → broken by Finding 1.
+- Round-2 Critical (quadratic `isFilterPattern`) → fixed. guard.js:327-347 is one pass and searches for `]` only past the last close, so the cost is linear (timings above). 8 timed rows were added in guard.test.js:676-683, and they pass.
+- Round-2 Important (PowerShell leading `|` loses a filtered dot) → fixed. guard.js:585-597 adds `heldDot` and makes `held` take a consumed `pendingDot`. All 3 review forms, plus CRLF, deny, and so do the variants I added: 2-3 transform stages over leading pipes, blank lines, indented `|`, mixed `|`+NL and NL+`|`, `Split-Path`, `Sort-Object`. The direct `...-Include *.tmp` + NL + `| Remove-Item` stays allowed, with and without a blank line.
+- Round-2 Important (find output action before the filter) → fixed. guard.js:348, 357, 363, 384 and 485 add a sticky `out` mark, used by the stage, the run and the `-delete` wipe check. `-print`, `-print0`, `-ls`, `-printf`, `-fprint`, `-exec`/`-execdir`/`-ok` before the filter all deny, as does `-o -print` and `-prune -o -print`. `-name x -print`/`-print0 | xargs rm`, `-name x -exec rm`, `-print -delete` after the filter, and `-prune -exec rm` all stay allowed.
+- Round-2 Minors (match-everything patterns, `--inv`, a later `-L`) → mostly fixed (`x*`, `foo|`, `|foo`, `\|`, `.*x*`, `x|`, `--inv`, `--invert-m`, `-L`, `-rlL`, `--files-without[-match]` all deny). Gaps remain (Minor 1).
+- AC1-AC3, AC7 and AC9 everyday forms → still allowed (plan rows plus round-2 extras).
+- AC4, AC5, AC6 and AC8 → met.
+- AC10 → met for the suite. "Commands whose delete reaches ... the whole current folder are still denied" → met, apart from the heuristic and contrived forms under Minor.
+- Design constraint (linear scan, 500 KB < 2 s) → met.
 
 ## Findings
-- [Critical] hooks/guard.js:325 `isFilterPattern` runs `w.replace(/\[[^\]]*\]|['"]/g, '')`. On a word with many `[` and no `]`, each `[` scans to the end of the word, so the cost is quadratic. The guard reaches it for every find pattern value, every grep pattern or `-e` value, and every Get-ChildItem `-Include`/`-Filter` value. Measured with `find . -name <N x [> -delete`: HEAD 330 ms at 10 KB, 1.4 s at 20 KB, 5.3 s at 40 KB and 21 s at 80 KB. The spawned hook takes 5.3 s at 40 KB. At 500 KB, all 7 inputs (find `-name`, the same pattern quoted, `[a[a...`, grep pattern, grep `-e`, Get-ChildItem `-Include` and `-Include:`) take more than 15 s. BASE handles the same 500 KB inputs in 33-37 ms. This breaks the design constraint (linear scan, 500 KB < 2 s), and a hook that hangs leaves the tool call without a guard decision. → Make the bracket drop linear. Either exclude `[` inside the class (`/\[[^[\]]*\]/g`) or use a single loop: at `[`, `indexOf(']', i)`, and stop dropping once no `]` is left. Add 500 KB timed rows: `find . -name ` + `'['.repeat(KB500)` + ` -delete`, the grep `-e` form, and the Get-ChildItem `-Include` form. (confidence 95)
-- [Important] hooks/guard.js:546-551 (pendingDot and the PowerShell newline). The round-1 transform-stage fix does not survive a PowerShell line that starts with `|`. At the newline, the stage is reset and `pendingDot = false`. `held` keeps only `stageReaches(stage)`, which is false for a filtered `.`, so the filtered dot is lost before the next `|`. These commands deny at BASE and are allowed at HEAD:
-  - `Get-ChildItem . -Recurse -Include *.tmp` + NL + `| Select-Object -ExpandProperty Directory` + NL + `| Remove-Item -Recurse -Force` (the same with CRLF)
-  - `Get-ChildItem . -Recurse -Include *.tmp | Select-Object -ExpandProperty Directory` + NL + `| Remove-Item -Recurse -Force`
-  - `Get-ChildItem . -Recurse -Include *.tmp` + NL + `| Select-Object -ExpandProperty Directory | Remove-Item -Recurse -Force`
-
-  The design models the leading `|` as a continuation (PowerShell 7; AC8 row `Get-Item C:\` + NL + `| Remove-Item ...`), and under that model these wipe the current folder, like the round-1 form. On this machine only Windows PowerShell 5.1 is installed, and there a leading `|` is a parse error ("An empty pipe element is not allowed"; checked read-only). So the gap affects PowerShell 7 only. → At a PowerShell newline that ends the statement: fold a pending dot that a non-delete stage has already consumed into `held` (`held ||= pendingDot && !stage.del`). Keep the stage's own filtered dot in a new `heldDot`. At a leading `|` while `nlOpen`, set `pendingDot = heldDot`. Do this instead of running the `pendingDot && !stage.del` check against the empty stage, which would wrongly deny `Get-ChildItem . -Recurse -Include *.tmp` + NL + `| Remove-Item ...`. Clear `heldDot` wherever `held` is cleared. Add deny rows for the three forms above, and keep the allow row for the direct leading-pipe form. (confidence 85)
-- [Important] hooks/guard.js:329-337, 451-455 (find pipeline stage). The find stage is judged once, when the stage ends. An output action that comes before the filter prints every entry, because find evaluates left to right. These commands deny at BASE and are allowed at HEAD:
-  - `find . -print -name x | xargs rm -rf`
-  - `find . -print0 -name x | xargs -0 rm -rf`
-  - `find . -ls -name x | xargs rm -rf`
-  - `find . -exec echo {} + -name x | xargs rm -rf`
-
-  Checked with GNU find 4.11 in a scratch folder: `find . -print -name x` lists `.`, `./a.tmp`, `./sub` and `./sub/b.tmp`, so the xargs rm wipes the current folder's contents. The design already handles this order for `-delete` (`wipe`, judged at the moment `-delete` is read). The stage needs the same rule. → In markFindWord, when an output action (`-print`, `-print0`, `-printf`, `-fprint`, `-fprint0`, `-fprintf`, `-ls`, `-fls`, `-exec`, `-execdir`, `-ok`, `-okdir`) is read while `dot` is set and `filter` is not, set a sticky mark (for example `out`). Make stageReaches return true for a find stage with `out`. Add deny rows for the forms above and an allow row for `find . -name x -print | xargs rm -rf`. (confidence 85)
+- none
 
 ## Minor
-- hooks/guard.js:325, 433-439 Match-everything grep and regex patterns still count as filters. Each of these denies at BASE and is allowed at HEAD:
-  - `grep -rl 'x*' . | xargs rm -rf`
-  - `grep -rlE 'foo|' . | xargs rm -rf`
-  - `find . -regex '.*x*' -delete`
-  - `grep -rl --invert foo . | xargs rm -rf` (`--inv` too: GNU accepts long-option prefixes)
-  - `grep -rl -L foo . | xargs rm -rf` (the last of `-l`/`-L` wins)
-  - `grep -rl -e '' src . | xargs rm -rf`
-
-  I checked `'x*'` and `--invert` with GNU grep: both list every non-empty file. This is the heuristic limit the design accepted. Consider counting a regex pattern with `*`, `?` or `|` as no filter, and counting `--inv...` prefixes and a later `-L` as fail-closed.
-- hooks/guard.js:475 `stage.del` is set for any delete word in a stage, not only the command word. A transform stage that merely contains such a word consumes the pending dot, so `find . -name '*.tmp' | xargs dirname rm | xargs rm -rf` and PowerShell `... -Include *.tmp | Select-Object -ExpandProperty Directory -OutVariable del | Remove-Item -Recurse -Force` are allowed. Contrived, but setting `del` only when the delete word is the stage's command word (or a run's word right after `xargs`) would close it.
-- hooks/guard.js:397-401 (relaxed isCleanText: `$(` inside single quotes is literal). A delete path computed inside an inner shell string loses the BASE deny. `find . -name '*.tmp' | xargs -I{} sh -c 'rm -rf $(realpath $(dirname {}))'` is deny at BASE and allow at HEAD, and it wipes the current folder through its absolute path. BASE denied it only because the text was unclean, the same class as round 1's `${PWD:0:1}` note. Computed paths are not judged in general (design.md Out of scope: `$PWD`), so this is a note, not a blocker.
+- guard.js:327-347 (regex heuristic). These match-everything regex patterns still count as filters. Each denies at BASE and is allowed at HEAD (and was allowed in round 2): `grep -rlE '(foo)?' .`, `grep -rlE 'x{0,}' .`, `grep -rl '[a]*x*' .`, `grep -rl 'x*[ab]*' .`, each piped to `| xargs rm -rf`. Possible fix: in regex mode, count a pattern that contains `(` or `{` as no filter, and do not count a bracket class followed by `*` or `?` as an atom.
+- guard.js:458-470 (pattern slot). A pattern attached to its option is not read as the pattern, so the next operand is taken for it. Each of these denies at BASE and is allowed at HEAD: `grep -rl --regexp='' foo . | xargs rm -rf`, `grep -rl --regexp= foo .`, `grep -rl -e'' foo .`, `grep -rl -f pats .`, and the unfixed `grep -rl -e '' src .`. The `-e ''` case can be closed: in the quote branch (guard.js:565), a quote that closes right after it opened while `stage.takesPat` is set should set `stage.all`. Treat `--regexp=`/`-e<attached>` values with isFilterPattern, and `-f`/`--file` as no filter.
+- implement.md:35-36 (three Minors marked not fixed). Each is a deny→allow change against BASE. I checked all three: deny at BASE, allow at round 2 and at HEAD. That contradicts the line "neither is a deny->allow regression". None of them is blocking. The `-e ''` case is covered in the item above. The stage.del case (`xargs dirname rm`, `-OutVariable del`) needs a contrived extra word. The `sh -c '... $(realpath $(dirname {}))'` case is a computed path, which design Out of scope covers; the plain `$(dirname {})` form becomes `rm -rf .`, and GNU rm refuses that.
 
 ## Knowledge candidates
-- pending filtered dot: a filtered `.` counts only for the pipeline stage right after it; if a stage without a delete word comes in between, the dot becomes a pipe target (seen: hooks/guard.js `pendingDot`, round-2 fix)
-- PowerShell leading pipe: a line starting with `|` continues the previous pipeline in PowerShell 7 only; Windows PowerShell 5.1 rejects it as "An empty pipe element is not allowed" (seen: guard newline rules, design #73 constraint; checked in 5.1)
-- linear delete scan: every delete-scan helper must stay O(1) per character or word; 500 KB inputs must answer in < 2 s (seen: design #73 Constraints; guard.test.js timed rows)
+- find output before the filter: find evaluates left to right, so `-print`/`-ls`/`-exec` read before the name filter acts on every entry; the guard marks the find run or stage `out` and it reaches the folder (seen: hooks/guard.js markFindWord, `FIND_OUTPUT_OPTS`)
+- held filtered dot: PowerShell keeps a statement's own filtered `.` across a newline (`heldDot`) and hands it to a leading `|`, while a dot already consumed by a transform stage becomes a `held` target (seen: hooks/guard.js deleteDeny, round-3 fix)
+- regex no-filter rule: a grep or find `-regex` pattern with `|` (also quoted or `\|`), or with every atom starred or optional, matches the empty string and is no filter (seen: hooks/guard.js isFilterPattern(w, true))
 
 ## Out of scope
-- none beyond round 1's notes (`rm -rf ${HOME:-/}` and `rm -rf ${PWD:0:1}` on their own are allowed at BASE and at HEAD)
+- `$env:HOME` is not a TARGET. `Remove-Item -Recurse -Force $env:HOME` and `${env:HOME}` are allowed at BASE and at HEAD; only `$env:USERPROFILE` and `$HOME` deny (guard.js:279). PowerShell 7 on Linux or macOS sets HOME. This predates the change; candidate for a new issue.
+- Round 1's notes still stand: `rm -rf ${HOME:-/}` and `rm -rf ${PWD:0:1}` on their own are allowed at BASE and at HEAD.
