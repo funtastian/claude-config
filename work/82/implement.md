@@ -32,3 +32,9 @@ none after round 2 (round 1 had skipped design task 8's separator close for a ba
 ## Out of scope
 - Plan Findings stay open (`../*`, `/c/*`, cmd `%VAR%` spellings, `*/`, `~/*/`, cmd `del /s *`).
 - The deny-scan guard hook blocks Bash commands containing the new deny forms, so scripts had to be written via the file tools.
+
+## Review round 4 (round 3 findings)
+- Important, nested non-target loop disarmed the outer quoted body → fixed: qWin branch increments when `qHit || qDepth > 0`; deny row added (target loop containing a non-target loop).
+- Important, prose `for` opened the quoted window → fixed: a quoted `for` is a loop head only when its second word is `in`, targets read only after it; three allow rows added (two `while` forms, `echo "for / do"`).
+- Minor, opposite nesting row → covered by the new deny row.
+- Verification: `node --test hooks/` → 1150 tests, 1149 pass, 0 fail, 1 skipped (pre-existing).

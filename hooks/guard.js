@@ -833,12 +833,13 @@ function deleteDeny(text, ps) {
           // A quoted shell call (`bash -c '...'`) is one stage: separators inside it are not read. A `for` opens a list window
           // that the next quoted `do` closes; a target word inside it arms the body (stage.qDepth > 0) up to its `done`.
           const lw = w.toLowerCase();
-          if (lw === 'for') { stage.qWin = true; stage.qHit = false; }
+          // Only `for NAME in LIST` is a loop head: the second word after `for` must be `in`, targets are read after it.
+          if (lw === 'for') { stage.qWin = true; stage.qHit = false; stage.qPos = 0; }
           else if (lw === 'do') {
-            if (stage.qWin) { stage.qWin = false; if (stage.qHit) stage.qDepth = (stage.qDepth || 0) + 1; }
+            if (stage.qWin) { stage.qWin = false; if (stage.qHit || stage.qDepth > 0) stage.qDepth = (stage.qDepth || 0) + 1; }
             else if (stage.qDepth > 0) stage.qDepth++;
           } else if (lw === 'done') { if (stage.qDepth > 0) stage.qDepth--; }
-          else if (stage.qWin && isTarget(w, false)) stage.qHit = true;
+          else if (stage.qWin) { stage.qPos = (stage.qPos || 0) + 1; if (stage.qPos === 2) { if (lw !== 'in') stage.qWin = false; } else if (stage.qPos > 2 && isTarget(w, false)) stage.qHit = true; }
         }
         if (wasCmd && clean && quote === null && !ps) {
           const lw = w.toLowerCase();

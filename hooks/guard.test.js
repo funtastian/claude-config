@@ -958,7 +958,11 @@ scanTimed('grep -e with a long space run', "grep -rl -e" + ' '.repeat(KB500) + "
     'bash -c \'ls /; for f in build/*; do rm -rf "$f"; done\'', 'bash -c \'for f in /*; do echo "$f"; done; rm -rf build\'',
     'bash -c \'echo "waiting for ."; rm -rf dist\'']);
   table('deny', ['bash -c \'for f in a /*; do rm -rf "$f"; done\'', 'bash -c \'if true; then for f in ~/*; do rm -rf "$f"; done; fi\'',
-    'bash -c \'for a in x; do for f in /*; do rm -rf "$f"; done; done\'']);
+    'bash -c \'for a in x; do for f in /*; do rm -rf "$f"; done; done\'',
+    'bash -c \'for f in /*; do for x in 1 2; do echo "$x"; done; rm -rf "$f"; done\'']);
+  // round 4: a quoted `for` is a loop head only when its second word is `in`
+  table('allow', ['bash -c \'echo for /; while true; do rm -rf build; sleep 1; done\'',
+    'bash -c \'echo "Cleaning up for ~"; while read d; do rm -rf "$d"; done < list.txt\'', 'bash -c \'echo "for / do"; rm -rf build\'']);
   // known limit: split quoting hides the rm word from the quoted loop rule
   table('allow', ['bash -c \'for f in /*; do \'rm\' -rf "$f"; done\'']);
   // AC10: timing (500 KB) for each new check
