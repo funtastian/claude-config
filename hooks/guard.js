@@ -13,16 +13,15 @@ const R = (s) => new RegExp(s, 'i'); // PowerShell -match is case-insensitive
 // ---- git global options ------------------------------------------------------------------------------------------
 // `git -C <dir> -c k=v --git-dir=.. --no-pager ... <subcommand>`: one linear left-to-right scan walks the words after `git`, skips
 // options and their values and tests the risky-subcommand rules at every word where the subcommand could start (an option value
-// may also be read as the subcommand: fail closed). The word scan is linear and charged to a budget; the push rules are not linear
-// (their `.*` runs to the end of the line at every candidate word and is not charged). Quotes, backslash, backtick, $( ) and PowerShell ( ) are
+// may also be read as the subcommand: fail closed). The word scan is linear and charged to a budget; the push rules look ahead in a
+// per-text table built in one pass (linear too). Quotes, backslash, backtick, $( ) and PowerShell ( ) are
 // read as opaque parts of a word; anything that cannot be parsed, more than 12 options, or a runaway amount of scanning means
 // "too complex to check" and asks.
 const GIT_TOO_COMPLEX = 'git command too complex to check (too many global options or an unparseable option value)';
 const MAX_GIT_OPTIONS = 12;
 // Rules tested at a word position (sticky), each with its reason. Shared reasons with the plain form are unchanged.
+// The two push rules (force, main/master) come first in gitScan, with a lookahead table instead of `.*`.
 const gitRules = [
-  [new RegExp(String.raw`push\b.*\s(--force|-f)(\s|$)`, 'iy'), 'Force push rewrites remote history (use --force-with-lease if you must)'],
-  [new RegExp(String.raw`push\b.*\b(main|master)\b`, 'iy'), 'Pushing directly to main/master'],
   [new RegExp(String.raw`reset\s+--hard\b`, 'iy'), 'git reset --hard discards uncommitted work'],
   [new RegExp(String.raw`clean\s+-[a-zA-Z]*f`, 'iy'), 'git clean -f permanently deletes untracked files'],
   // Case-sensitive on purpose: -D force-deletes, lowercase -d is the safe delete (and only a lowercase `git`).
@@ -33,8 +32,8 @@ const isSpace = (c) => c === ' ' || c === '\t' || c === '\n' || c === '\r' || c 
 
 // End index of the word starting at i, or -1 if it cannot be parsed (unterminated quote, $( without ")" ).
 // Bash: backslash escapes any next character, a backtick pair is a substitution. PowerShell: backtick escapes, backslash is plain.
-function gitWordEnd(s, i, ps) {
-  const n = s.length;
+function gitWordEnd(s, i, ps, limit) {
+  const n = limit === undefined ? s.length : limit;
   while (i < n) {
     const c = s[i];
     if (isSpace(c)) return i;
@@ -52,9 +51,18 @@ function gitWordEnd(s, i, ps) {
         }
         i++;
       }
+    } else if (c === '$' && s[i + 1] === "'" && !ps) {
+      // Bash ANSI-C quoting: a backslash skips the next character, a quote closes the span.
+      i += 2;
+      for (;;) {
+        if (i >= n) return -1;
+        const d = s[i];
+        if (d === "'") { i++; break; }
+        i += d === '\\' ? 2 : 1;
+      }
     } else if (c === "'") {
       const e = s.indexOf("'", i + 1);
-      if (e < 0) return -1;
+      if (e < 0 || e >= n) return -1;
       i = e + 1;
     } else if ((c === '$' && s[i + 1] === '(') || (c === '(' && ps)) {
       // $( ... ) in both dialects, ( ... ) grouping in PowerShell: opaque up to the matching ")", nesting counted in this one pass; quoted text is skipped.
@@ -65,7 +73,7 @@ function gitWordEnd(s, i, ps) {
         const d = s[i];
         if (d === '"' || d === "'") {
           const e = s.indexOf(d, i + 1);
-          if (e < 0) return -1;
+          if (e < 0 || e >= n) return -1;
           i = e + 1; continue;
         }
         i++;
@@ -81,7 +89,7 @@ function gitWordEnd(s, i, ps) {
       i++;
       while (i < n) {
         const d = s[i];
-        if (isSpace(d) || d === '"' || d === "'" || d === '\\' || d === '`' || (d === '(' && ps) || (d === '$' && s[i + 1] === '(')) break;
+        if (isSpace(d) || d === '"' || d === "'" || d === '\\' || d === '`' || (d === '$' && s[i + 1] === "'" && !ps) || (d === '(' && ps) || (d === '$' && s[i + 1] === '(')) break;
         i++;
       }
     }
@@ -89,33 +97,143 @@ function gitWordEnd(s, i, ps) {
   return n;
 }
 
-// Returns the reason to ask about, or null.
+// Joined view: the text with line continuations removed (Bash backslash + LF; PowerShell backtick + LF or CR LF). A continuation
+// char counts only if it ends a run of that char of odd length. One left-to-right pass. Used only after the original text gave no reason.
+function joinContinuations(text, ps) {
+  const esc = ps ? '`' : '\\';
+  const parts = [];
+  let last = 0;
+  let run = 0;
+  for (let i = 0; i < text.length; i++) {
+    if (text[i] !== esc) { run = 0; continue; }
+    run++;
+    if (run % 2 === 0) continue;
+    const nl = text[i + 1] === '\n' ? 1 : (ps && text[i + 1] === '\r' && text[i + 2] === '\n') ? 2 : 0;
+    if (!nl) continue;
+    parts.push(text.slice(last, i));
+    i += nl;
+    last = i + 1;
+    run = 0;
+  }
+  if (last === 0) return text;
+  parts.push(text.slice(last));
+  return parts.join('');
+}
+
+// Returns the reason to ask about, or null. The original text is scanned first; the joined view only if that gives no reason.
 function gitAsk(text, ps) {
+  const why = gitScan(text, ps);
+  if (why) return why;
+  const joined = joinContinuations(text, ps);
+  return joined === text ? null : gitScan(joined, ps);
+}
+
+const isLineTerm = (c) => c === '\n' || c === '\r' || c === '\u2028' || c === '\u2029';
+const FORCE_TOKEN = /\s(--force|-f)(\s|$)/iy;
+const MAIN_TOKEN = /\b(main|master)\b/iy;
+// ahead[i] = a token starts at i, or text[i] is not a line terminator and ahead[i + 1] (the old `.*` tail, in one right-to-left pass).
+function aheadTable(text, token) {
   const n = text.length;
-  const start = /\bgit\s+/gi;
+  const t = new Uint8Array(n + 1);
+  for (let i = n - 1; i >= 0; i--) {
+    token.lastIndex = i;
+    t[i] = token.test(text) || (!isLineTerm(text[i]) && t[i + 1] === 1) ? 1 : 0;
+  }
+  return t;
+}
+
+function gitScan(text, ps) {
+  const n = text.length;
+  const start = /\bgit(\.exe)?\s+/gi;
   let budget = 4 * n + 100000; // total characters the scans may read; a pathological input runs out and asks
-  for (let m; (m = start.exec(text)); ) {
+  let forceAhead = null;
+  let mainAhead = null;
+  const rules = [
+    [/push\b/iy, 'Force push rewrites remote history (use --force-with-lease if you must)', false, (p) => (forceAhead ??= aheadTable(text, FORCE_TOKEN))[p + 4] === 1],
+    [/push\b/iy, 'Pushing directly to main/master', false, (p) => (mainAhead ??= aheadTable(text, MAIN_TOKEN))[p + 4] === 1],
+    ...gitRules.map(([re, why, lowerOnly]) => [re, why, lowerOnly, null]),
+  ];
+  // Quoted git mention (clean text only): a match that is a whole quoted word without `$` is read only up to its closing quote.
+  let clean = null;
+  let cur = 0;
+  let quote = null;
+  let open = -1;
+  let span = null; // { open, close, ok } for the span of `open`
+  let badPos = -1; // start of the word the last walk could not parse
+  const mentionLimit = (idx) => {
+    if (clean === null) clean = isCleanText(text, ps);
+    if (!clean) return -1;
+    for (; cur < idx; cur++) {
+      const c = text[cur];
+      if (c === '"' || c === "'") { if (quote === null) { quote = c; open = cur; } else if (quote === c) quote = null; }
+    }
+    if (quote === null) return -1;
+    if (!span || span.open !== open) {
+      const close = text.indexOf(quote, idx);
+      const sep = (c) => c === undefined || isSpace(c) || c === ';' || c === '&' || c === '|';
+      span = { open, close, ok: close > 0 && !text.slice(open, close).includes('$') && sep(text[open - 1]) && sep(text[close + 1]) };
+    }
+    return span.ok ? span.close : -1;
+  };
+  // 'sub' = a subcommand word ended the walk, 'limit' = ran into the limit, 'bad' = unparseable word (limited walks only), or a reason.
+  const walk = (m, from, limit) => {
     const lower = m[0].startsWith('git');
-    let pos = m.index + m[0].length;
+    let pos = from;
     let options = 0;
     let afterOption = false;
-    while (pos < n) {
-      for (const [re, why, lowerOnly] of gitRules) {
+    while (pos < limit) {
+      for (const [re, why, lowerOnly, ahead] of rules) {
         if (lowerOnly && !lower) continue;
         re.lastIndex = pos;
-        if (re.test(text)) return why;
+        if (re.test(text) && (!ahead || ahead(pos))) return why;
       }
-      const dash = text[pos] === '-';
-      if (!dash && !afterOption) break; // this word is the subcommand
+      const c = text[pos];
+      const dash = c === '-' || ((c === '"' || c === "'") && text[pos + 1] === '-') || (!ps && c === '$' && text[pos + 1] === "'" && text[pos + 2] === '-');
+      if (!dash && !afterOption) return 'sub'; // this word is the subcommand
       if (dash && ++options > MAX_GIT_OPTIONS) return GIT_TOO_COMPLEX;
-      const end = gitWordEnd(text, pos, ps);
-      if (end < 0) return GIT_TOO_COMPLEX;
+      const end = gitWordEnd(text, pos, ps, limit);
+      if (end < 0) { badPos = pos; return limit < n ? 'bad' : GIT_TOO_COMPLEX; }
+      // end > limit cannot happen on clean text (a backslash/backtick skip is the only way past the limit, and it makes the text unclean); kept as a guard
+      if (end > limit) return 'limit';
       budget -= end - pos;
       if (budget < 0) return GIT_TOO_COMPLEX;
       afterOption = dash;
       pos = end;
-      while (pos < n && isSpace(text[pos])) pos++;
+      while (pos < limit && isSpace(text[pos])) pos++;
     }
+    return 'limit';
+  };
+  // Fallback when a word cannot be parsed: read the rest as whitespace-separated words and test the rules at each word start (rule hits
+  // only). The result at a position does not depend on the mention, so each region is read once per case.
+  const scannedTo = [0, 0];
+  const wordScan = (lower, p) => {
+    let pos = Math.max(p, scannedTo[lower ? 1 : 0]);
+    while (pos < n) {
+      while (pos < n && isSpace(text[pos])) pos++;
+      if (pos >= n) break;
+      for (const [re, why, lowerOnly, ahead] of rules) {
+        if (lowerOnly && !lower) continue;
+        re.lastIndex = pos;
+        if (re.test(text) && (!ahead || ahead(pos))) return why;
+      }
+      let e = pos;
+      while (e < n && !isSpace(text[e])) e++;
+      budget -= e - pos;
+      if (budget < 0) return GIT_TOO_COMPLEX;
+      pos = e;
+    }
+    scannedTo[lower ? 1 : 0] = n;
+    return null;
+  };
+  for (let m; (m = start.exec(text)); ) {
+    const from = m.index + m[0].length;
+    const lim = mentionLimit(m.index);
+    badPos = -1;
+    let r = walk(m, from, lim < 0 ? n : lim);
+    if (r === 'limit' && lim >= 0) r = walk(m, from, n); // no subcommand before the closing quote: judge as today
+    // An unparseable word inside a quoted mention is no reason to ask by itself, but the rest may still be run by another shell (cmd /c).
+    if (r === 'bad') r = wordScan(m[0].startsWith('git'), badPos) || 'bad';
+    if (r !== 'sub' && r !== 'limit' && r !== 'bad') return r;
   }
   return null;
 }
@@ -381,7 +499,17 @@ function isTextCommand(w, dialect) {
     case 'write-output': case 'write-host': case 'select-string': return ps;
     case 'printf': return !ps && !anyVal(/^-v/) && !w.some((x) => x.dollar);
     case 'rg': return !anyVal(/^--(pre|hostname)/i) && !w.some((x) => x.dollar);
-    case 'git': return w.length >= 2 && lc(w[1].lit) === 'commit';
+    case 'git': {
+      // Global options that cannot start a program may stand in front of `commit`; each value must be a separate literal word.
+      let k = 1;
+      for (;;) {
+        const o = w[k] && w[k].lit; // raw, case-sensitive in both dialects
+        if (o === '--no-pager') k++;
+        else if (o === '-C' || o === '--git-dir' || o === '--work-tree') { if (w[k + 1] && w[k + 1].lit !== null) k += 2; else return false; }
+        else break;
+      }
+      return w.length > k && lc(w[k].lit) === 'commit';
+    }
     case 'gh': return w.length >= 3 && ['issue', 'pr'].includes(lc(w[1].lit)) && ['create', 'edit', 'comment'].includes(lc(w[2].lit));
     default: return false;
   }
