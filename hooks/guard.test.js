@@ -949,6 +949,18 @@ scanTimed('grep -e with a long space run', "grep -rl -e" + ' '.repeat(KB500) + "
   table('deny', ['bash -c \'for f in /*; do rm -rf "$f"; done\'', 'bash -c \'for f in ~/*; do rm -rf "$f"; done\'',
     'wsl bash -c \'for f in /*; do rm -rf "$f"; done\'']);
   table('allow', ['bash -c \'for f in build/*; do rm -rf "$f"; done\'', 'bash -c \'for f in /*; do echo "$f"; done\'']);
+  // round 3: a quoted `for` word is only a loop head when a target sits in its list, up to the quoted `do`
+  table('allow', ['git commit -m "Fix loop for ~" && for d in build dist; do rm -rf "$d"; done',
+    'echo "for /"; for d in build dist; do rm -rf "$d"; done', 'echo "for /"; while true; do rm -rf build; sleep 1; done',
+    'echo "Cleaning up for ."; for d in build dist; do rm -rf "$d"; done',
+    'echo "for /"' + NL + 'for d in build dist; do rm -rf "$d"; done',
+    'bash -c \'cd ~ && for f in build/*; do rm -rf "$f"; done\'', 'bash -c \'cd "$HOME" && for f in build/*; do rm -rf "$f"; done\'',
+    'bash -c \'ls /; for f in build/*; do rm -rf "$f"; done\'', 'bash -c \'for f in /*; do echo "$f"; done; rm -rf build\'',
+    'bash -c \'echo "waiting for ."; rm -rf dist\'']);
+  table('deny', ['bash -c \'for f in a /*; do rm -rf "$f"; done\'', 'bash -c \'if true; then for f in ~/*; do rm -rf "$f"; done; fi\'',
+    'bash -c \'for a in x; do for f in /*; do rm -rf "$f"; done; done\'']);
+  // known limit: split quoting hides the rm word from the quoted loop rule
+  table('allow', ['bash -c \'for f in /*; do \'rm\' -rf "$f"; done\'']);
   // AC10: timing (500 KB) for each new check
   scanTimed('children glob repeated, harmless', 'rm -rf ~/tmp/* '.repeat(KB500 / 15), 'allow');
   scanTimed('children glob repeated, ending in a home glob', 'rm -rf ~/tmp/* '.repeat(KB500 / 15) + 'rm -rf ~/*', 'deny');

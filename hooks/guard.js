@@ -778,7 +778,7 @@ function deleteDeny(text, ps) {
         else if (!bare) runs[k].bare = false;
         // Pipeline carry (in unclean text: any earlier target) and find-run carry hand a target to the delete word.
         if ((k === 'rm' || k === 'ri') && (pipeTarget || loopDepth > 0 || (!clean && stageReaches(stage)) ||
-          (quote !== null && stage.forList && stageReaches(stage)))) runs[k].target = true;
+          (quote !== null && stage.qDepth > 0))) runs[k].target = true;
         if (k === 'rm' && runs.find && findReaches(runs.find)) runs.rm.target = true;
       }
       return null;
@@ -829,8 +829,16 @@ function deleteDeny(text, ps) {
           const wasAfter = afterKw;
           afterKw = wasCmd && !cmdPos && (lw === 'do' || lw === 'then' || lw === 'else');
           if (lw === 'for' && ((wasCmd && !cmdPos) || wasAfter)) stage.forList = true; // its list words mark stage.hard / stage.dot
-        } else if (clean && quote !== null && !ps && w.toLowerCase() === 'for') {
-          stage.forList = true; // a quoted shell call (`bash -c '...'`) is one stage: separators inside it are not read
+        } else if (clean && quote !== null && !ps) {
+          // A quoted shell call (`bash -c '...'`) is one stage: separators inside it are not read. A `for` opens a list window
+          // that the next quoted `do` closes; a target word inside it arms the body (stage.qDepth > 0) up to its `done`.
+          const lw = w.toLowerCase();
+          if (lw === 'for') { stage.qWin = true; stage.qHit = false; }
+          else if (lw === 'do') {
+            if (stage.qWin) { stage.qWin = false; if (stage.qHit) stage.qDepth = (stage.qDepth || 0) + 1; }
+            else if (stage.qDepth > 0) stage.qDepth++;
+          } else if (lw === 'done') { if (stage.qDepth > 0) stage.qDepth--; }
+          else if (stage.qWin && isTarget(w, false)) stage.qHit = true;
         }
         if (wasCmd && clean && quote === null && !ps) {
           const lw = w.toLowerCase();

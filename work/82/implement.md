@@ -11,7 +11,7 @@ The guard's delete scan now treats children globs (`~/*`, `$HOME/.*`, `./*`, `/.
 - 500 KB timing rows for each new check (all under 210 ms).
 
 ## Verification
-node --test hooks/ → 1132 tests, 1131 pass, 0 fail, 1 skipped (pre-existing)
+node --test hooks/ → 1146 tests, 1145 pass, 0 fail, 1 skipped (pre-existing)
 
 ## Deviations
 none after round 2 (round 1 had skipped design task 8's separator close for a bare `cdel` run; fixed). No existing row changed its decision.
@@ -20,6 +20,11 @@ none after round 2 (round 1 had skipped design task 8's separator close for a ba
 - [Important] bare `cdel` run never closed at a separator -> fixed (reset next to rm / ri in guard.js; PowerShell allow rows added).
 - [Important] quoted for-loop (`bash -c`, `wsl bash -c`) slipped past -> fixed (a `for` word inside quotes in clean non-ps text sets stage.forList; rm / ri in the same quoted stage takes the target when the stage reaches; deny rows for `/*`, `~/*`, wsl form; allow rows for `build/*` and echo body).
 - Minor Deviations line -> corrected.
+
+## Review round 3
+- [Important] quoted `for` word in prose armed a later unquoted loop -> fixed: the quoted rule no longer touches stage.forList; it uses its own state (stage.qWin / qHit / qDepth), read only by the quoted carry. Allow rows for commit-message, echo, while and newline forms.
+- [Important] quoted carry tested the whole quoted script -> fixed: a quoted `for` opens a list window closed by the next quoted `do`; a target inside it arms the body up to its matching quoted `done` (nesting counted). Allow rows for `cd ~ &&`, `ls /;`, wrapped AC5 and `echo "waiting for ."`; deny rows for real quoted loops (incl. nested, if-wrapped).
+- Minor split-quote `'rm'` form -> added as a labelled known-limit allow row. Other minors untouched.
 
 ## Knowledge candidates
 - Children glob, Wildcard-only part, Loop carry, cdel run: as defined in design.md (seen: hooks/guard.js `childrenBase`, `isWildcardOnly`, `loopArmed`, `cdel`).
