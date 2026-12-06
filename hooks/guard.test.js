@@ -463,3 +463,59 @@ table('ask', [
 table('allow', ['git -C repo rm -rf x; ls /', 'time rm -rf x; ls /']);
 // Accepted S5 deviation (design.md): a non-bare `rm` word (docker rm, npm rm, quoted) fails closed
 table('deny', ['docker rm -f web; cp -r conf .']);
+
+// ==== #72 delete-scan gaps (own block: find, pipeline carry, ri/del/erase, dashes, ${HOME}, drive roots, dd) ====
+// AC1, AC3: find -delete
+table('deny', ['find / -delete', 'find ~ -delete', 'find $HOME -type d -delete', 'find /* -delete', 'find . -delete', "find . -name '*.tmp' -delete"]);
+table('allow', ['find build -delete', "find ./build -name '*.o' -delete", "find / -name '*.log' -print"]);
+// AC2, AC3: find -exec rm and pipeline carry into xargs rm
+table('deny', [
+  'find / -exec rm -rf {} +', 'find ~ -exec rm -rf {} \\;', 'echo / | xargs rm -rf', 'find ~ -print0 | xargs -0 rm -rf',
+  'ls -d /* | xargs rm -rf', 'echo / |& xargs rm -rf', 'find . -exec rm -rf / \\;', 'ls | rm -rf /',
+]);
+table('allow', [
+  'find build -exec rm -rf {} +', 'echo build | xargs rm -rf', 'ls /; rm -rf build', 'ls / || rm -rf build', 'ls / && rm -rf build',
+  'rm -rf build | ls ~',
+]);
+// AC4: PowerShell parameters with en dash, em dash, horizontal bar
+table('deny', [
+  'Remove-Item \u2013Recurse \u2013Force C:\\', 'Remove-Item \u2013r \u2013fo ~', 'Remove-Item \u2014Recurse \u2014Force C:\\',
+  'rd \u2013Recurse \u2013Force C:\\', 'Remove-Item \u2015Recurse \u2015Force C:\\',
+], 'PowerShell');
+table('deny', ['pwsh -c "Remove-Item \u2013Recurse \u2013Force C:\\"']);
+table('allow', ['Remove-Item \u2013Recurse \u2013Force .\\build'], 'PowerShell');
+// AC5: ${HOME}
+table('deny', ['rm -rf ${HOME}', 'rm -rf "${HOME}"', 'sudo rm -rf ${HOME}']);
+table('deny', ['Remove-Item -Recurse -Force ${HOME}'], 'PowerShell');
+table('allow', ['rm -rf ${HOME}/build']);
+// AC6: Remove-Item fed by an earlier pipeline stage
+table('deny', [
+  'Get-Item C:\\ | Remove-Item -Recurse -Force', 'Get-ChildItem ~ | Remove-Item -Recurse -Force', 'Get-Item $HOME | Remove-Item -Recurse -Force',
+  'Get-ChildItem C:\\ | Where-Object { $_.Name } | Remove-Item -Recurse -Force', 'Get-Item C:\\ | ri -Recurse -Force',
+], 'PowerShell');
+table('allow', ['Get-ChildItem .\\build | Remove-Item -Recurse -Force', 'Get-ChildItem C:\\; Remove-Item -Recurse -Force .\\build',
+  'Remove-Item -Recurse -Force x | Get-ChildItem C:\\'], 'PowerShell');
+// AC7: drive-root spellings
+table('deny', ['cmd /c rd /s /q C:\\\\', 'cmd /c "rd /s /q C:\\."', 'cmd /c rd /s /q C:\\*']);
+table('deny', ['cmd /c rd /s /q C:\\.', 'Remove-Item -Recurse -Force C:\\*', 'Remove-Item -Recurse -Force D:\\.', 'Remove-Item -Recurse -Force C:/*'], 'PowerShell');
+table('allow', ['cmd /c rd /s /q C:\\\\build']);
+table('allow', ['Remove-Item -Recurse -Force C:\\build\\*', 'Start-Process cmd -ArgumentList "/c rd /s /q C:\\temp\\build"'], 'PowerShell');
+// AC8: ri, del, erase
+table('deny', ['ri -Recurse -Force C:\\', 'del -Recurse -Force C:\\', 'erase -Recurse -Force ~', 'del -r -fo *', 'ri -Recurse -Force $HOME'], 'PowerShell');
+table('deny', ['pwsh -c "del -Recurse -Force C:\\"']);
+table('allow', ['del .\\file.txt', 'ri -Recurse -Force .\\build', 'erase -Recurse -Force .\\tmp'], 'PowerShell');
+// Review round 2: pipe at the end of a Bash line, PowerShell `| &`, dd re-arming
+table('deny', ['echo / |\nxargs rm -rf', 'find ~ -print0 |\n  xargs -0 rm -rf', 'echo / |\r\nxargs rm -rf', 'echo / |&\nxargs rm -rf', 'dd x dd\nof=/dev/sda', 'dd dd \nof=/dev/']);
+table('allow', ['echo build |\nxargs rm -rf', 'echo / |\nls\nrm -rf build', 'echo / \nxargs rm -rf']);
+table('deny', ['Get-Item C:\\ | & Remove-Item -Recurse -Force'], 'PowerShell');
+table('allow', ['Get-Item .\\build | & Remove-Item -Recurse -Force'], 'PowerShell');
+// AC9: timing (500 KB one-line hostile shapes)
+scanTimed('dd x repeated', 'dd x '.repeat(KB500 / 5), 'allow');
+scanTimed('dd x repeated, ending in a device write', 'dd x '.repeat(KB500 / 5) + 'dd if=/dev/zero of=/dev/sda', 'deny');
+scanTimed('find build -delete repeated', 'find build -delete '.repeat(KB500 / 19), 'allow');
+scanTimed('echo build | xargs rm -rf repeated', 'echo build | xargs rm -rf '.repeat(KB500 / 25), 'allow');
+scanTimed('Get-Item x | Remove-Item repeated', 'Get-Item x | Remove-Item -Recurse -Force '.repeat(KB500 / 41), 'allow', 'PowerShell');
+scanTimed('del -Recurse -Force x repeated', 'del -Recurse -Force x '.repeat(KB500 / 21), 'allow', 'PowerShell');
+// dd equivalence with the old regex
+table('allow', ['dd if=x' + NL + 'of=/dev/sda', 'add of=/dev/sda']);
+table('deny', ['dd' + NL + 'of=/dev/sda', 'DD if=/dev/zero OF=/dev/sda', 'dd if=/dev/zero of=/dev/sda', 'mkfs.ext4 /dev/sda']);

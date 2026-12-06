@@ -6,7 +6,7 @@
 // Text that only *mentions* a dangerous pattern (quoted arguments and heredoc bodies of print/search commands) is masked out
 // before matching, but only when every command in the call is such a text command. An error while masking means the
 // original command text is judged (fail closed); it never turns into a pass-through.
-// Recursive deletes (rm, rd/rmdir, Remove-Item) of a root or home target are found only by a word scan (deleteDeny, no regex); text the scan cannot model is scanned as a whole (fails closed).
+// Recursive deletes (rm, rd/rmdir, Remove-Item and its aliases ri/del/erase, find -delete, and rm/Remove-Item fed by an earlier pipeline stage or find run) of a root, home or wildcard target are found only by a word scan (deleteDeny, no regex); text the scan cannot model is scanned as a whole (fails closed).
 
 const R = (s) => new RegExp(s, 'i'); // PowerShell -match is case-insensitive
 
@@ -120,22 +120,43 @@ function gitAsk(text, ps) {
   return null;
 }
 
+// `dd ... of=/dev/` on one line, in one left-to-right pass (the regex \bdd\s+.*of=/dev/ was quadratic on long input).
+// Arms at a dd word (no [A-Za-z0-9_] before, whitespace after), skips the whole whitespace run (newlines included, as \s+ did),
+// disarms at a line terminator (where `.` stops) and fires at of=/dev/ while armed.
+function ddWritesDevice(text) {
+  const n = text.length;
+  let armed = false;
+  for (let i = 0; i < n; i++) {
+    const c = text[i];
+    if (c === '\n' || c === '\r' || c === '\u2028' || c === '\u2029') { armed = false; continue; }
+    if ((c === 'd' || c === 'D') && (text[i + 1] === 'd' || text[i + 1] === 'D') && i + 2 < n && /\s/.test(text[i + 2]) &&
+      (i === 0 || !/[A-Za-z0-9_]/.test(text[i - 1]))) {
+      armed = true;
+      i += 2;
+      while (i + 1 < n && /\s/.test(text[i + 1])) i++;
+    } else if (armed && (c === 'o' || c === 'O') && text.substr(i, 8).toLowerCase() === 'of=/dev/') return true;
+  }
+  return false;
+}
+
 const deny = [
   [R(String.raw`(^|[;&|]\s*)format(\.com)?\s+[A-Za-z]:|\b(Format-Volume|Clear-Disk|Initialize-Disk)\b|(^|[;&|]\s*)diskpart\b`), 'Disk formatting / partitioning'],
-  [R(String.raw`\bmkfs(\.\w+)?\b|\bdd\s+.*of=/dev/`), 'Overwriting a disk device'],
+  [R(String.raw`\bmkfs(\.\w+)?\b`), 'Overwriting a disk device'],
+  [{ test: (t) => ddWritesDevice(t) }, 'Overwriting a disk device'],
   [R(String.raw`:\(\)\s*\{\s*:\|:&\s*\};:`), 'Fork bomb'],
 ];
 
 // ---- recursive delete scan ------------------------------------------------------------------------------------------
 // `deleteDeny(text, ps)` returns a deny reason or null. It reads the text once, left to right, as a stream of words and does not
 // care where commands start: quotes, commas, `=`, parentheses, braces, redirects, separators and backticks are only word breaks,
-// so words inside quotes, subshells and substitutions are seen. A delete word (rm, rd, rmdir, Remove-Item) opens a "run" for its
-// kind; every later word marks the run recursive, force or target; a complete run denies. Only tiny regexes on bounded strings run in the loop.
+// so words inside quotes, subshells and substitutions are seen. A delete word (rm, rd, rmdir, Remove-Item, ri, del, erase, find) opens a "run" for its
+// kind; every later word marks the run recursive, force or target; a complete run denies. Pipeline carry: an rm/ri delete word takes a target named earlier in the same | pipeline (in unclean text: anywhere earlier); a find run with a target hands it to an rm inside it (-exec rm). Only tiny regexes on bounded strings run in the loop.
 const DELETE_KINDS = {
   rm: 'Recursive force delete of a root, home or wildcard path',
   rd: 'Recursive delete of a drive root',
   rdx: 'Recursive delete of a drive root',
   ri: 'Recursive force Remove-Item of a root, home or wildcard path',
+  find: 'find -delete of a root, home or wildcard path',
 };
 const TARGETS = new Set(['/', '/*', '~', '~/', '$home', '*', '.', '..', '$env:userprofile', '$env:homedrive', '/c', '/c/']);
 
@@ -149,7 +170,7 @@ function isBreakChar(c) {
     c === '{' || c === '}' || c === '<' || c === '>' || c === '`';
 }
 
-const DELETE_NAMES = [['remove-item', 'ri'], ['rmdir', 'rd'], ['rd', 'rd'], ['rm', 'rm']];
+const DELETE_NAMES = [['remove-item', 'ri'], ['rmdir', 'rd'], ['rd', 'rd'], ['rm', 'rm'], ['ri', 'ri'], ['del', 'ri'], ['erase', 'ri'], ['find', 'find']];
 function deleteKind(w) {
   // A delete name that ends the word: the whole word, or after a character outside [a-z0-9_] (the regex \b boundary). Only the
   // last 16 characters are read, so a huge word costs O(1). A word that starts with "-" (docker --rm) is never a delete word.
@@ -168,12 +189,22 @@ function isTarget(w, noSlash) {
   if (w.length > 16) return false;
   const l = w.toLowerCase();
   if (TARGETS.has(l)) return !(noSlash && l[0] === '/');
-  return (l.length === 2 || (l.length === 3 && (l[2] === '\\' || l[2] === '/'))) && l[1] === ':' && l[0] >= 'a' && l[0] <= 'z';
+  return isDriveRoot(w);
 }
+
+// A drive root: X:, X:\, X:/, X:\\, X:\., X:\* (any letter case, either slash).
+function isDriveRoot(w) {
+  if (w.length > 5 || w.length < 2 || w[1] !== ':') return false;
+  const l = w[0].toLowerCase();
+  return l >= 'a' && l <= 'z' && /^([\\/][\\/]?[.*]?)?$/.test(w.slice(2));
+}
+
+// PowerShell reads an en dash, em dash or horizontal bar as a hyphen in a parameter.
+const isPsDash = (c) => c === '-' || c === '\u2013' || c === '\u2014' || c === '\u2015';
 
 // Per-kind word classification: marks the run recursive / force / target.
 function markWord(kind, run, w) {
-  if (kind === 'rdx') return w.length <= 3 && /^[a-z]:\\?$/i.test(w); // crossed rd run: only a drive root completes it
+  if (kind === 'rdx') return isDriveRoot(w); // crossed rd run: only a drive root completes it
   if (kind === 'rm') {
     if (w.length >= 3 && w[0] === '-' && w[1] === '-') {
       const name = w.length <= 11 ? w.slice(2).toLowerCase() : '';
@@ -187,7 +218,11 @@ function markWord(kind, run, w) {
     // cmd switches are /s /q ...; "/s/q" and "/q/s" are one word.
     if (w[0] === '/' && w.toLowerCase().split('/').includes('s')) run.rec = true;
     else if (isTarget(w, true)) run.target = true;
-  } else if (w.length >= 2 && w[0] === '-' && w[1] !== '-') {
+  } else if (kind === 'find') {
+    if (w.toLowerCase() === '-delete') run.del = true;
+    else if (isTarget(w, false)) run.target = true;
+    return run.del && run.target;
+  } else if (w.length >= 2 && isPsDash(w[0]) && !isPsDash(w[1])) {
     const colon = w.indexOf(':');
     const name = (colon < 0 ? w : w.slice(0, colon)).slice(1);
     if (name && name.length <= 7) {
@@ -226,7 +261,10 @@ const PREFIX_WORDS = new Set(['sudo', 'env', 'command', 'git', 'time', 'nice', '
 const GIT_OPT_VALUE = new Set(['-c', '--git-dir', '--work-tree', '--namespace']);
 const GIT_OPT_FLAG = /^(-p|--no-pager|--paginate|--no-replace-objects|--bare|--no-optional-locks|--(git-dir|work-tree|namespace)=.*)$/i;
 function deleteDeny(text, ps) {
-  const runs = { rm: null, rd: null, ri: null, rdx: null };
+  const runs = { rm: null, rd: null, ri: null, rdx: null, find: null };
+  let stageTarget = false; // a word of the current pipeline stage is a target
+  let pipeOpen = false; // a single | was seen and no word since: a Bash newline or a PowerShell & call operator continues the pipeline
+  let pipeTarget = false; // an earlier stage of the current pipeline had a target
   const onWord = (w, bare) => {
     const kind = deleteKind(w);
     if (kind) {
@@ -236,10 +274,13 @@ function deleteDeny(text, ps) {
       for (const k of kind === 'rd' ? ['rd', 'ri'] : [kind]) {
         if (!runs[k]) runs[k] = { rec: false, force: false, target: false, bare };
         else if (!bare) runs[k].bare = false;
+        // Pipeline carry (in unclean text: any earlier target) and find-run carry hand a target to the delete word.
+        if ((k === 'rm' || k === 'ri') && (pipeTarget || (!clean && stageTarget))) runs[k].target = true;
+        if (k === 'rm' && runs.find && runs.find.target) runs.rm.target = true;
       }
       return null;
     }
-    for (const k of ['rm', 'rd', 'ri', 'rdx']) if (runs[k] && markWord(k, runs[k], w)) return k;
+    for (const k of ['rm', 'rd', 'ri', 'rdx', 'find']) if (runs[k] && markWord(k, runs[k], w)) return k;
     return null;
   };
   const n = text.length;
@@ -259,7 +300,10 @@ function deleteDeny(text, ps) {
       const redirect = ps && clean && quote === null && w === '*' && text[i] === '>' && (ws === 0 || isSpace(text[ws - 1]));
       const nq = (ch) => ch === undefined || (ch !== '"' && ch !== "'" && ch !== '=');
       const bare = clean && quote === null && cmdPos && nq(text[ws - 1]) && nq(text[i]);
-      const k = redirect ? null : onWord(w, bare);
+      // `${HOME}` (and `${env:...}`): the word inside the braces, closed by a word break, is judged as `$` + word.
+      const wj = !redirect && ws >= 2 && text[ws - 1] === '{' && text[ws - 2] === '$' && text[i] === '}' && (i + 1 >= n || isBreakChar(text[i + 1])) ? '$' + w : w;
+      const k = redirect ? null : onWord(wj, bare);
+      if (!redirect && isTarget(wj, false)) stageTarget = true;
       if (cmdPos) {
         const lw = w.toLowerCase();
         if (optValue) { optValue = false; valueEnd = i; }
@@ -270,6 +314,7 @@ function deleteDeny(text, ps) {
         else cmdPos = false;
       }
       ws = -1;
+      pipeOpen = false;
       if (k) return DELETE_KINDS[k];
     }
     if (!clean || i >= n) continue;
@@ -279,6 +324,10 @@ function deleteDeny(text, ps) {
     const sep = c === ';' || (c === '|' && text[i - 1] !== '>') || (c === '\n' && !ps) ||
       (c === '&' && !'<>'.includes(text[i - 1] ?? 'x') && !'<>'.includes(text[i + 1] ?? 'x'));
     if (sep) {
+      // A single | (not ||, not >|) ends a pipeline stage and hands its target on; |& is the same pipe. Any other separator ends the pipeline.
+      if (c === '|' && text[i + 1] !== '|' && text[i - 1] !== '|') { pipeTarget = pipeTarget || stageTarget; stageTarget = false; pipeOpen = true; }
+      else if (!(c === '&' && text[i - 1] === '|' && text[i - 2] !== '|' && text[i - 2] !== '>') && !(pipeOpen && ((c === '\n' && !ps) || (c === '&' && ps)))) { pipeTarget = false; stageTarget = false; }
+      if (runs.find && runs.find.bare) runs.find = null;
       cmdPos = true; gitOpts = false; optValue = false; valueEnd = -1;
       if (runs.rm && runs.rm.bare) runs.rm = null;
       if (runs.ri && runs.ri.bare) runs.ri = null;
