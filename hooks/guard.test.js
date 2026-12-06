@@ -362,3 +362,12 @@ for (const tool of ['PowerShell', 'Bash']) {
 
 // ---- #20 task 5: Remove-Item inside a group or substitution (AC2)
 table('deny', ['(Remove-Item -Recurse -Force C:\\)', '$(Remove-Item -Recurse -Force ~)'], 'PowerShell');
+
+// ---- #20 task 6: in clean text a run closes at a separator; in unclean text it reaches the end (fails closed)
+table('allow', ['rm -f out.txt && grep -rn TODO .', 'rm -f a.log; cp -rf src/x .']);
+table('ask', ['git rm -r --cached . && git add . && git commit -m "untrack" && git push -f']);
+table('deny', [
+  '"rm" -rf "a;b" /', '"rm" -rf a\\;b /', '"rm" -rf $(cd x; pwd) /', '"rm" -rf x \\' + NL + '/',
+  `cat <<EOF${NL}'${NL}EOF${NL}"rm" -rf ' ; ' /`, `echo x # '${NL}"rm" -rf ' ; ' /`,
+]);
+table('deny', ['Remove-Item -Force x,' + NL + 'C:\\ -Recurse', '"rm" -rf \u2018a;b\u2019 /'], 'PowerShell');

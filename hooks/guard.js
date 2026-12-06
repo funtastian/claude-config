@@ -193,6 +193,26 @@ function markWord(kind, run, w) {
   return run.rec && run.target && (kind === 'rd' || run.force);
 }
 
+// Clean text: separators can be trusted, so a run may close at one. Anything this pass does not model (escapes, grouping,
+// substitution, comments, heredocs, here-strings, typographic quotes, an unterminated quote) makes the text unclean, and an
+// unclean text is scanned as a whole: no run ever closes (fails closed).
+function isCleanText(text, ps) {
+  let quote = null;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    const k = c.charCodeAt(0);
+    if (k >= 0x2018 && k <= 0x201e) return false;
+    if (c === '"' || c === "'") { if (quote === null) quote = c; else if (quote === c) quote = null; continue; }
+    if (c === '\x60' || c === '(' || c === ')' || c === '{' || c === '}' || c === '#') return false;
+    if (c === '\\' && !ps) return false;
+    const next = text[i + 1];
+    if (c === '<' && next === '<') return false;
+    if ((c === '$' || c === '@') && (next === "'" || (c === '@' && next === '"'))) return false;
+    if (c === '-' && next === '-' && text[i + 2] === '%') return false;
+  }
+  return quote === null;
+}
+
 function deleteDeny(text, ps) {
   const runs = { rm: null, rd: null, ri: null };
   const onWord = (w) => {
@@ -202,6 +222,8 @@ function deleteDeny(text, ps) {
     return null;
   };
   const n = text.length;
+  const clean = isCleanText(text, ps);
+  let quote = null;
   let ws = -1;
   for (let i = 0; i <= n; i++) {
     if (i < n && !isBreakChar(text[i])) { if (ws < 0) ws = i; continue; }
@@ -210,6 +232,13 @@ function deleteDeny(text, ps) {
       ws = -1;
       if (k) return DELETE_KINDS[k];
     }
+    if (!clean || i >= n) continue;
+    const c = text[i];
+    if (c === '"' || c === "'") { if (quote === null) quote = c; else if (quote === c) quote = null; continue; }
+    if (quote !== null) continue;
+    const sep = c === ';' || c === '|' || (c === '\n' && !ps) ||
+      (c === '&' && !'<>'.includes(text[i - 1] ?? 'x') && !'<>'.includes(text[i + 1] ?? 'x'));
+    if (sep) { runs.rm = null; runs.ri = null; if (c !== ';') runs.rd = null; }
   }
   return null;
 }
