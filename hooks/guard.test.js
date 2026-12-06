@@ -846,8 +846,10 @@ table('deny', ["grep -rl --regexp='' foo . | xargs rm -rf", 'grep -rl --regexp= 
   "grep -rl -e '' src . | xargs rm -rf", 'grep -rl -f pats . | xargs rm -rf', 'grep -rl --file=pats . | xargs rm -rf']);
 table('deny', ['grep -rl -fpats foo . | xargs rm -rf', 'grep -rl -ex* foo . | xargs rm -rf', 'grep -rlfpats foo . | xargs rm -rf', 'grep -rl -efoo . | xargs rm -rf']);
 table('allow', ['grep -rl -e foo . | xargs rm -rf', 'grep -rl --regexp=foo . | xargs rm -rf']);
-// Minor: a home word whose backslash escapes a space is a sibling path; the 24 cap reads the word without its trailing separators
-table('allow', ['rm -rf $HOME\\ Documents', 'rm -rf ~\\ x']);
+// A home word followed by a backslash and a space stays denied (fail closed): PowerShell run from the Bash tool reads it as two arguments.
+// The 24 cap reads the word without its trailing separators.
+table('deny', ['rm -rf $HOME\\ Documents', 'rm -rf ~\\ x', "pwsh -c 'Remove-Item -Recurse -Force $HOME\\ x'",
+  "pwsh -Command 'Remove-Item -Recurse -Force $HOME\\ x'", "powershell -c 'Remove-Item -Recurse -Force $env:USERPROFILE\\ x'"]);
 table('deny', [RIF + '$env:USERPROFILE' + '\\'.repeat(12)], 'PowerShell');
 // AC9: KNOWN LIMITS (#81): stage.del is set by any delete word in a stage. Both are allowed today but should deny.
 table('allow', ['find . -name x | xargs dirname rm | xargs rm -rf']); // known limit: see #81

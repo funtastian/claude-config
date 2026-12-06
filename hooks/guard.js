@@ -723,8 +723,6 @@ function deleteDeny(text, ps) {
         while (e < n && (text[e] === '\\' || text[e] === '/')) e++;
         if (e >= n || isBreakChar(text[e])) wj = '$' + w + text.slice(i + 1, e);
       }
-      // Bash: a home word whose trailing backslash escapes a space (`$HOME\ Documents`) names a sibling path, not home.
-      if (!ps && text[i] === ' ' && w.length <= 40 && /(^|[^\\])\\$/.test(w) && HOME_WORDS.has(w.slice(0, -1).toLowerCase())) wj = w + '_';
       const k = redirect ? null : onWord(wj, bare);
       const wasCmd = cmdPos;
       if (cmdPos) {

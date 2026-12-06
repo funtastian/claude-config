@@ -24,7 +24,7 @@ Closed the remaining missed delete forms in `hooks/guard.js`: dd line continuati
 - Nested loop after do/then (Important) -> fixed: `do` (+1, armed by the piped while head) and `done` (-1) are counted at command position; 4 deny rows (3 reviewed forms + double nesting) and 1 allow row (rm after the loop closes).
 - Attached grep value in a cluster (Important) -> fixed: the cluster stops at the first e/f; f = no filter, e = empty rest takes next word, else the rest is judged and never sets the pattern flag; rows `-fpats`, `-ex*`, `-lfpats`, `-efoo` deny.
 - AC9 comments (Important) -> fixed: rows and block comment point to #81.
-- `$HOME\ Documents` escaped space (Minor) -> fixed (Bash only): allow rows for `$HOME\ Documents`, `~\ x`.
+- `$HOME\ Documents` escaped space (Minor) -> added in round 2, REVERTED in round 3 (review: it let `pwsh -c '... $HOME\ x'` through from the Bash tool). Exception removed from guard.js; `$HOME\ Documents` and `~\ x` deny again; added deny rows for `pwsh -c`, `pwsh -Command`, `powershell -c` forms.
 - 24 cap (Minor) -> fixed: cap applies to the word without trailing separators; deny row with 12 backslashes.
 - `find | sort | while read` deny -> kept, consistent with #73.
 
