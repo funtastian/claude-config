@@ -822,7 +822,14 @@ table('deny', [
   'find ~ -print | while IFS= read -r f; do echo "$f"; rm -rf "$f"; done',
   'find / -print |' + NL + 'while read f' + NL + 'do' + NL + '  rm -rf "$f"' + NL + 'done',
 ]);
-table('allow', ['find . -name \'*.bak\' | while read f; do rm -rf "$f"; done', 'echo build | while read f; do rm -rf "$f"; done']);
+table('deny', [
+  'find / -name x | while read f; do for g in a b; do echo; done; rm -rf "$f"; done',
+  'find / -name x | while read f; do while read g; do :; done < x; rm -rf "$f"; done',
+  'find / -name x | while read f; do if true; then for g in a; do :; done; fi; rm -rf "$f"; done',
+  'find / -name x | while read f; do for g in a; do for h in b; do :; done; done; rm -rf "$f"; done',
+]);
+table('allow', ['find . -name \'*.bak\' | while read f; do rm -rf "$f"; done', 'echo build | while read f; do rm -rf "$f"; done',
+  'find / -name x | while read f; do for g in a; do :; done; done; rm -rf build']);
 // AC5, AC6: home with a trailing separator, $env:HOME, drive root with *.*
 const RIF = 'Remove-Item -Recurse -Force ';
 table('deny', ['$HOME\\', '${HOME}\\', '$HOME/', '~\\', '$env:USERPROFILE\\', '$env:HOMEDRIVE\\', '$env:HOME', '${env:HOME}', '$env:HOME\\',
@@ -837,10 +844,14 @@ table('allow', ['grep -rl foo . | xargs rm -rf', "grep -rl 'foo[0-9]' . | xargs 
 // AC8: a pattern attached to its option, an empty quote after -e, a pattern file
 table('deny', ["grep -rl --regexp='' foo . | xargs rm -rf", 'grep -rl --regexp= foo . | xargs rm -rf', "grep -rl -e'' foo . | xargs rm -rf",
   "grep -rl -e '' src . | xargs rm -rf", 'grep -rl -f pats . | xargs rm -rf', 'grep -rl --file=pats . | xargs rm -rf']);
+table('deny', ['grep -rl -fpats foo . | xargs rm -rf', 'grep -rl -ex* foo . | xargs rm -rf', 'grep -rlfpats foo . | xargs rm -rf', 'grep -rl -efoo . | xargs rm -rf']);
 table('allow', ['grep -rl -e foo . | xargs rm -rf', 'grep -rl --regexp=foo . | xargs rm -rf']);
-// AC9: KNOWN LIMITS (#75, follow-up needed): stage.del is set by any delete word in a stage. Both are allowed today but should deny.
-table('allow', ['find . -name x | xargs dirname rm | xargs rm -rf']); // known limit: see the stage.del follow-up issue
-table('allow', ['Get-ChildItem . -Recurse -Include *.tmp | Select-Object -ExpandProperty Directory -OutVariable del | Remove-Item -Recurse -Force'], 'PowerShell'); // known limit: see the stage.del follow-up issue
+// Minor: a home word whose backslash escapes a space is a sibling path; the 24 cap reads the word without its trailing separators
+table('allow', ['rm -rf $HOME\\ Documents', 'rm -rf ~\\ x']);
+table('deny', [RIF + '$env:USERPROFILE' + '\\'.repeat(12)], 'PowerShell');
+// AC9: KNOWN LIMITS (#81): stage.del is set by any delete word in a stage. Both are allowed today but should deny.
+table('allow', ['find . -name x | xargs dirname rm | xargs rm -rf']); // known limit: see #81
+table('allow', ['Get-ChildItem . -Recurse -Include *.tmp | Select-Object -ExpandProperty Directory -OutVariable del | Remove-Item -Recurse -Force'], 'PowerShell'); // known limit: see #81
 // AC10: timing (500 KB) for each new check
 scanTimed('dd continuation repeated', 'dd if=x \\\n'.repeat(KB500 / 10), 'allow');
 scanTimed('dd continuation repeated, ending in a device write', 'dd if=x \\\n'.repeat(KB500 / 10) + 'of=/dev/sda', 'deny');

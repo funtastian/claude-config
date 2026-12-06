@@ -453,12 +453,14 @@ function deleteKind(w) {
 }
 
 function isTarget(w, noSlash) {
+  // The 24-character cap applies to the word without its trailing separators, so `$HOME` plus many `\` stays a target.
+  let e = w.length;
+  while (e > 1 && (w[e - 1] === '\\' || w[e - 1] === '/')) e--;
+  if (e > 24) return false;
+  if (e < w.length && HOME_WORDS.has(w.slice(0, e).toLowerCase())) return true;
   if (w.length > 24) return false;
   const l = w.toLowerCase();
   if (TARGETS.has(l)) return !(noSlash && l[0] === '/');
-  let e = l.length;
-  while (e > 1 && (l[e - 1] === '\\' || l[e - 1] === '/')) e--;
-  if (e < l.length && HOME_WORDS.has(l.slice(0, e))) return true;
   return isDriveRoot(w);
 }
 
@@ -617,11 +619,18 @@ function markStageWord(st, w) {
     if (w === '-e' || w === '--regexp') st.takesPat = true;
     if (w === '--file') { st.all = true; return; } // a pattern file may hold an empty line: no filter
     if (w[1] !== '-') {
-      // a cluster that ends in e or f takes the pattern (e) or the pattern file (f) as its value
-      if (w[w.length - 1] === 'e') st.takesPat = true;
-      if (w[w.length - 1] === 'f') st.all = true;
-      // GNU grep: the last of -l / -L wins; read the cluster left to right
-      for (let j = 1; j < w.length; j++) { if (w[j] === 'l') st.list = true; else if (w[j] === 'L') st.list = false; else if (w[j] === 'v') st.invert = true; }
+      // GNU grep: the last of -l / -L wins; read the cluster left to right. The first e or f takes the rest of the word (or the
+      // next word) as its value: f is a pattern file (no filter), e a pattern (attached or next word); later letters are that value.
+      for (let j = 1; j < w.length; j++) {
+        const ch = w[j];
+        if (ch === 'f') { st.all = true; break; }
+        if (ch === 'e') {
+          if (j === w.length - 1) st.takesPat = true;
+          else if (!isFilterPattern(w.slice(j + 1), true)) st.all = true;
+          break;
+        }
+        if (ch === 'l') st.list = true; else if (ch === 'L') st.list = false; else if (ch === 'v') st.invert = true;
+      }
       return;
     }
     if (w === '--files-with-matches') { st.list = true; return; }
@@ -669,6 +678,7 @@ function deleteDeny(text, ps) {
   let heldDot = false; // PowerShell: the statement before a newline ended in a filtered . (a leading | hands it to the next stage)
   let pendingDot = false; // the previous stage named a filtered . and is not yet consumed by a delete stage
   let loopDepth = 0; // Bash: depth of the `while` loop(s) a pipe fed with a target, up to their `done`: every rm / Remove-Item in the body gets that target
+  let loopArmed = false; // the piped while head ended: the next `do` opens the body (depth 1)
   const onWord = (w, bare) => {
     const kind = deleteKind(w);
     if (kind) {
@@ -713,6 +723,8 @@ function deleteDeny(text, ps) {
         while (e < n && (text[e] === '\\' || text[e] === '/')) e++;
         if (e >= n || isBreakChar(text[e])) wj = '$' + w + text.slice(i + 1, e);
       }
+      // Bash: a home word whose trailing backslash escapes a space (`$HOME\ Documents`) names a sibling path, not home.
+      if (!ps && text[i] === ' ' && w.length <= 40 && /(^|[^\\])\\$/.test(w) && HOME_WORDS.has(w.slice(0, -1).toLowerCase())) wj = w + '_';
       const k = redirect ? null : onWord(wj, bare);
       const wasCmd = cmdPos;
       if (cmdPos) {
@@ -728,10 +740,9 @@ function deleteDeny(text, ps) {
         if (wasCmd && clean && quote === null && !ps) {
           const lw = w.toLowerCase();
           if (lw === 'while' && !cmdPos) stage.loop = true;
-          if (loopDepth > 0) {
-            if (lw === 'while' || lw === 'until' || lw === 'for' || lw === 'select') loopDepth++;
-            else if (lw === 'done') loopDepth--;
-          }
+          // every loop body opens with a `do` at command position and ends with `done`: count those, so a loop right after do/then nests
+          if (lw === 'do') { if (loopArmed) { loopArmed = false; loopDepth = 1; } else if (loopDepth > 0) loopDepth++; }
+          else if (lw === 'done' && loopDepth > 0) loopDepth--;
         }
         const sk = wasCmd && !cmdPos && bare ? stageKindOf(w.toLowerCase(), ps) : null;
         if (sk) stage.kind = sk; else markStageWord(stage, wj);
@@ -786,7 +797,7 @@ function deleteDeny(text, ps) {
           nlOpen = true;
         }
         // `... | while read f; do rm ...; done`: the loop head ends here; its piped target now reaches the body.
-        if (stage.loop && pipeTarget && loopDepth === 0) loopDepth = 1;
+        if (stage.loop && pipeTarget && loopDepth === 0) loopArmed = true;
         pipeTarget = false; stage = newStage(); pendingDot = false;
       }
       if (runs.find && runs.find.bare) runs.find = null;

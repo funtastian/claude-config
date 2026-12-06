@@ -13,12 +13,20 @@ Closed the remaining missed delete forms in `hooks/guard.js`: dd line continuati
 - 500 KB timing rows for dd continuation, loop body, home trailing separator, attached grep, long space run → AC10
 
 ## Verification
-`node --test hooks/` → 887 tests, 886 pass, 0 fail, 1 skipped (pre-existing skip), duration 72.6 s; each new 500 KB row under 200 ms.
+`node --test hooks/` → round 2: 899 tests, 898 pass, 0 fail, 1 skipped (pre-existing skip), duration 76.9 s; every 500 KB row under 200 ms.
 
 ## Deviations
 - isTarget length cap raised 16 → 24 (`$env:USERPROFILE\` is 17 chars); no other word reaches a target.
 - Loop carry is only active in clean Bash text; unclean text already carries any earlier target.
 - Timing rows for attached grep use `;`-joined statements: a chain of `| xargs rm -rf;` repeats denies today anyway (an `xargs rm` run is not bare and stays open across `;`).
+
+## Review round 2
+- Nested loop after do/then (Important) -> fixed: `do` (+1, armed by the piped while head) and `done` (-1) are counted at command position; 4 deny rows (3 reviewed forms + double nesting) and 1 allow row (rm after the loop closes).
+- Attached grep value in a cluster (Important) -> fixed: the cluster stops at the first e/f; f = no filter, e = empty rest takes next word, else the rest is judged and never sets the pattern flag; rows `-fpats`, `-ex*`, `-lfpats`, `-efoo` deny.
+- AC9 comments (Important) -> fixed: rows and block comment point to #81.
+- `$HOME\ Documents` escaped space (Minor) -> fixed (Bash only): allow rows for `$HOME\ Documents`, `~\ x`.
+- 24 cap (Minor) -> fixed: cap applies to the word without trailing separators; deny row with 12 backslashes.
+- `find | sort | while read` deny -> kept, consistent with #73.
 
 ## Knowledge candidates
 - loop carry (`loopDepth`): a `while` fed by a pipe with a target gives that target to every rm/Remove-Item until its `done` (seen: guard deleteDeny, #75)
