@@ -14,3 +14,5 @@ log:
 - 2026-12-06 tester dispatched
 - 2026-12-06 tester 21K+26K pass 10/10 (retraced against plan ACs on SM request)
 - 2026-12-06 reviewer round 1 dispatched
+- 2026-12-06 reviewer round 1 92K changes-requested (1 critical)
+- 2026-12-06 dev round 2 dispatched
