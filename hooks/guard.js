@@ -383,7 +383,7 @@ function gitScan(text, ps) {
   return null;
 }
 
-// `dd ... of=/dev/` on one line, in one left-to-right pass (the regex \bdd\s+.*of=/dev/ was quadratic on long input).
+// `dd ... of=/dev/` on one line (a trailing-backslash continuation joins lines), in one left-to-right pass (the regex \bdd\s+.*of=/dev/ was quadratic on long input).
 // Arms at a dd word (no [A-Za-z0-9_] before, whitespace after), skips the whole whitespace run (newlines included, as \s+ did),
 // disarms at a line terminator (where `.` stops) and fires at of=/dev/ while armed.
 function ddWritesDevice(text) {
@@ -391,6 +391,8 @@ function ddWritesDevice(text) {
   let armed = false;
   for (let i = 0; i < n; i++) {
     const c = text[i];
+    // A backslash right before a line break (LF or CRLF) continues the line: the dd stays armed.
+    if (c === '\\' && (text[i + 1] === '\n' || (text[i + 1] === '\r' && text[i + 2] === '\n'))) { i += text[i + 1] === '\r' ? 2 : 1; continue; }
     if (c === '\n' || c === '\r' || c === '\u2028' || c === '\u2029') { armed = false; continue; }
     if ((c === 'd' || c === 'D') && (text[i + 1] === 'd' || text[i + 1] === 'D') && i + 2 < n && /\s/.test(text[i + 2]) &&
       (i === 0 || !/[A-Za-z0-9_]/.test(text[i - 1]))) {
@@ -421,7 +423,9 @@ const DELETE_KINDS = {
   ri: 'Recursive force Remove-Item of a root, home or wildcard path',
   find: 'find -delete of a root, home or wildcard path',
 };
-const TARGETS = new Set(['/', '/*', '~', '~/', '$home', '*', '.', '..', '$env:userprofile', '$env:homedrive', '/c', '/c/']);
+const TARGETS = new Set(['/', '/*', '~', '~/', '$home', '*', '.', '..', '$env:userprofile', '$env:homedrive', '$env:home', '/c', '/c/']);
+// Home spellings that stay a target with trailing separators (`$HOME\`, `~\`, `$env:USERPROFILE/`).
+const HOME_WORDS = new Set(['~', '$home', '$env:userprofile', '$env:homedrive', '$env:home']);
 
 function isBreakChar(c) {
   const k = c.charCodeAt(0);
@@ -449,17 +453,22 @@ function deleteKind(w) {
 }
 
 function isTarget(w, noSlash) {
-  if (w.length > 16) return false;
+  // The 24-character cap applies to the word without its trailing separators, so `$HOME` plus many `\` stays a target.
+  let e = w.length;
+  while (e > 1 && (w[e - 1] === '\\' || w[e - 1] === '/')) e--;
+  if (e > 24) return false;
+  if (e < w.length && HOME_WORDS.has(w.slice(0, e).toLowerCase())) return true;
+  if (w.length > 24) return false;
   const l = w.toLowerCase();
   if (TARGETS.has(l)) return !(noSlash && l[0] === '/');
   return isDriveRoot(w);
 }
 
-// A drive root: X:, X:\, X:/, X:\\, X:\., X:\* (any letter case, either slash).
+// A drive root: X:, X:\, X:/, X:\\, X:\., X:\*, X:\*.* (any letter case, either slash).
 function isDriveRoot(w) {
-  if (w.length > 5 || w.length < 2 || w[1] !== ':') return false;
+  if (w.length > 7 || w.length < 2 || w[1] !== ':') return false;
   const l = w[0].toLowerCase();
-  return l >= 'a' && l <= 'z' && /^([\\/][\\/]?[.*]?)?$/.test(w.slice(2));
+  return l >= 'a' && l <= 'z' && /^([\\/][\\/]?([.*]|\*\.\*)?)?$/.test(w.slice(2));
 }
 
 // PowerShell reads an en dash, em dash or horizontal bar as a hyphen in a parameter.
@@ -479,7 +488,12 @@ function isFilterPattern(w, regex = false) {
     if (c === '"' || c === "'") continue;
     if (c === '[' && closeAt >= 0) {
       if (closeAt <= i) closeAt = w.indexOf(']', i + 1);
-      if (closeAt >= 0) { i = closeAt; atoms++; continue; }
+      if (closeAt >= 0) {
+        i = closeAt;
+        if (regex && (w[i + 1] === '*' || w[i + 1] === '?')) i++; // a starred class can match nothing: no atom
+        else atoms++;
+        continue;
+      }
     }
     if (regex && c === '|') return false;
     if (regex && c === '\\' && i + 1 < n) { if (w[i + 1] === '|') return false; i++; atoms++; lit = true; continue; }
@@ -603,9 +617,20 @@ function markStageWord(st, w) {
   if (st.kind === 'grep' && st.takesPat) { st.takesPat = false; if (!isFilterPattern(w, true)) st.all = true; }
   if (st.kind === 'grep' && w[0] === '-' && w.length >= 2) {
     if (w === '-e' || w === '--regexp') st.takesPat = true;
+    if (w === '--file') { st.all = true; return; } // a pattern file may hold an empty line: no filter
     if (w[1] !== '-') {
-      // GNU grep: the last of -l / -L wins; read the cluster left to right
-      for (let j = 1; j < w.length; j++) { if (w[j] === 'l') st.list = true; else if (w[j] === 'L') st.list = false; else if (w[j] === 'v') st.invert = true; }
+      // GNU grep: the last of -l / -L wins; read the cluster left to right. The first e or f takes the rest of the word (or the
+      // next word) as its value: f is a pattern file (no filter), e a pattern (attached or next word); later letters are that value.
+      for (let j = 1; j < w.length; j++) {
+        const ch = w[j];
+        if (ch === 'f') { st.all = true; break; }
+        if (ch === 'e') {
+          if (j === w.length - 1) st.takesPat = true;
+          else if (!isFilterPattern(w.slice(j + 1), true)) st.all = true;
+          break;
+        }
+        if (ch === 'l') st.list = true; else if (ch === 'L') st.list = false; else if (ch === 'v') st.invert = true;
+      }
       return;
     }
     if (w === '--files-with-matches') { st.list = true; return; }
@@ -633,6 +658,15 @@ function stageReaches(st) {
   return true;
 }
 
+// After an option word that ends at i: is its value empty? `=` then nothing, or an empty quote pair (after optional blanks).
+function emptyValueFollows(text, i) {
+  const n = text.length;
+  let j = i;
+  if (text[j] === '=') { j++; if (j >= n || /\s/.test(text[j])) return true; }
+  else while (j < n && (text[j] === ' ' || text[j] === '\t')) j++;
+  return (text[j] === '"' || text[j] === "'") && text[j + 1] === text[j];
+}
+
 function deleteDeny(text, ps) {
   const runs = { rm: null, rd: null, ri: null, rdx: null, find: null };
   let stage = newStage(); // the current pipeline stage: its command kind and which targets it named
@@ -643,6 +677,8 @@ function deleteDeny(text, ps) {
   let nlOpen = false; // a PowerShell newline was read and no word since
   let heldDot = false; // PowerShell: the statement before a newline ended in a filtered . (a leading | hands it to the next stage)
   let pendingDot = false; // the previous stage named a filtered . and is not yet consumed by a delete stage
+  let loopDepth = 0; // Bash: depth of the `while` loop(s) a pipe fed with a target, up to their `done`: every rm / Remove-Item in the body gets that target
+  let loopArmed = false; // the piped while head ended: the next `do` opens the body (depth 1)
   const onWord = (w, bare) => {
     const kind = deleteKind(w);
     if (kind) {
@@ -654,7 +690,7 @@ function deleteDeny(text, ps) {
         if (!runs[k]) runs[k] = { rec: false, force: false, target: false, bare };
         else if (!bare) runs[k].bare = false;
         // Pipeline carry (in unclean text: any earlier target) and find-run carry hand a target to the delete word.
-        if ((k === 'rm' || k === 'ri') && (pipeTarget || (!clean && stageReaches(stage)))) runs[k].target = true;
+        if ((k === 'rm' || k === 'ri') && (pipeTarget || loopDepth > 0 || (!clean && stageReaches(stage)))) runs[k].target = true;
         if (k === 'rm' && runs.find && findReaches(runs.find)) runs.rm.target = true;
       }
       return null;
@@ -680,7 +716,13 @@ function deleteDeny(text, ps) {
       const nq = (ch) => ch === undefined || (ch !== '"' && ch !== "'" && ch !== '=');
       const bare = clean && quote === null && cmdPos && nq(text[ws - 1]) && nq(text[i]);
       // `${HOME}` (and `${env:...}`): the word inside the braces, closed by a word break, is judged as `$` + word.
-      const wj = !redirect && ws >= 2 && text[ws - 1] === '{' && text[ws - 2] === '$' && text[i] === '}' && (i + 1 >= n || isBreakChar(text[i + 1])) ? '$' + w : w;
+      // A separator right after the `}` (`${HOME}\`, `${HOME}/`) stays part of the word when a break follows it.
+      let wj = w;
+      if (!redirect && ws >= 2 && text[ws - 1] === '{' && text[ws - 2] === '$' && text[i] === '}') {
+        let e = i + 1;
+        while (e < n && (text[e] === '\\' || text[e] === '/')) e++;
+        if (e >= n || isBreakChar(text[e])) wj = '$' + w + text.slice(i + 1, e);
+      }
       const k = redirect ? null : onWord(wj, bare);
       const wasCmd = cmdPos;
       if (cmdPos) {
@@ -693,8 +735,17 @@ function deleteDeny(text, ps) {
         else cmdPos = false;
       }
       if (!redirect) {
+        if (wasCmd && clean && quote === null && !ps) {
+          const lw = w.toLowerCase();
+          if (lw === 'while' && !cmdPos) stage.loop = true;
+          // every loop body opens with a `do` at command position and ends with `done`: count those, so a loop right after do/then nests
+          if (lw === 'do') { if (loopArmed) { loopArmed = false; loopDepth = 1; } else if (loopDepth > 0) loopDepth++; }
+          else if (lw === 'done' && loopDepth > 0) loopDepth--;
+        }
         const sk = wasCmd && !cmdPos && bare ? stageKindOf(w.toLowerCase(), ps) : null;
         if (sk) stage.kind = sk; else markStageWord(stage, wj);
+        // grep -e / --regexp whose value is empty or an empty quote (`-e''`, `-e ''`, `--regexp=`): the pattern matches everything
+        if (stage.kind === 'grep' && stage.takesPat && emptyValueFollows(text, i)) { stage.takesPat = false; stage.all = true; }
       }
       ws = -1;
       pipeOpen = false; commaOpen = false; held = false; nlOpen = false; heldDot = false;
@@ -709,6 +760,8 @@ function deleteDeny(text, ps) {
     if (c === '"' || c === "'") { if (quote === null) quote = c; else if (quote === c) quote = null; continue; }
     if (quote !== null) {
       // A quoted | is a regex alternation (an empty branch matches everything): words split at it, so it is judged here.
+      // Likewise a quoted ( or { (group, optional group, {0,} repeat) can make the pattern match everything: no filter.
+      if (c === '(' || c === '{') { if (stage.kind === 'grep') stage.all = true; }
       if (c === '|') {
         if (stage.kind === 'grep') stage.all = true;
         for (const f of [runs.find, stage.kind === 'find' ? stage : null]) if (f && f.expectRe) { f.negated = true; f.filter = false; }
@@ -741,6 +794,8 @@ function deleteDeny(text, ps) {
           heldDot = (nlOpen && heldDot) || own;
           nlOpen = true;
         }
+        // `... | while read f; do rm ...; done`: the loop head ends here; its piped target now reaches the body.
+        if (stage.loop && pipeTarget && loopDepth === 0) loopArmed = true;
         pipeTarget = false; stage = newStage(); pendingDot = false;
       }
       if (runs.find && runs.find.bare) runs.find = null;
