@@ -590,6 +590,19 @@ table('deny', ['dd' + NL + 'of=/dev/sda', 'DD if=/dev/zero OF=/dev/sda', 'dd if=
     timedT('grep mention repeated', rep('git log --grep "git -C it\'s" '), 'allow', tool);
   }
   table('ask', ['sh -c "git -C \\"a\'b\\" reset --hard"', 'ssh host "git -C x" "reset --hard"']);
+  // Round 2: an unparseable word in a quoted mention must not hide a rule hit (cmd /c treats ' as an ordinary character)
+  table('ask', [
+    'cmd /c "git -C C:/Users/O\'Brien/repo reset --hard"',
+    'cmd.exe /c "git -C C:/Users/O\'Brien/repo push --force origin feature"',
+    'cmd //c "git -C C:/O\'Brien/repo clean -fdx"',
+    'ssh host "git -C it\'s" "x\' reset --hard"',
+  ]);
+  table('ask', [
+    'cmd /c "git -C C:\\Users\\O\'Brien\\repo reset --hard"',
+    'cmd /c "git -C C:\\Users\\O\'Brien\\repo push origin main"',
+    'Start-Process cmd -ArgumentList "/c git -C C:\\O\'Brien\\r reset --hard"',
+  ], PS);
+  table('ask', ['ssh host \'git -C "a\' \'b" reset --hard\'']);
 
   // Task 7: git <safe global options> commit is a text command (AC7, AC9)
   table('allow', ['git -C ../repo commit -m "never git push --force to main"', 'git commit -m "never git push --force to main"']);

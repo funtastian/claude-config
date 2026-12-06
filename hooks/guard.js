@@ -159,6 +159,7 @@ function gitScan(text, ps) {
   let quote = null;
   let open = -1;
   let span = null; // { open, close, ok } for the span of `open`
+  let badPos = -1; // start of the word the last walk could not parse
   const mentionLimit = (idx) => {
     if (clean === null) clean = isCleanText(text, ps);
     if (!clean) return -1;
@@ -191,7 +192,8 @@ function gitScan(text, ps) {
       if (!dash && !afterOption) return 'sub'; // this word is the subcommand
       if (dash && ++options > MAX_GIT_OPTIONS) return GIT_TOO_COMPLEX;
       const end = gitWordEnd(text, pos, ps, limit);
-      if (end < 0) return limit < n ? 'bad' : GIT_TOO_COMPLEX;
+      if (end < 0) { badPos = pos; return limit < n ? 'bad' : GIT_TOO_COMPLEX; }
+      // end > limit cannot happen on clean text (a backslash/backtick skip is the only way past the limit, and it makes the text unclean); kept as a guard
       if (end > limit) return 'limit';
       budget -= end - pos;
       if (budget < 0) return GIT_TOO_COMPLEX;
@@ -201,11 +203,36 @@ function gitScan(text, ps) {
     }
     return 'limit';
   };
+  // Fallback when a word cannot be parsed: read the rest as whitespace-separated words and test the rules at each word start (rule hits
+  // only). The result at a position does not depend on the mention, so each region is read once per case.
+  const scannedTo = [0, 0];
+  const wordScan = (lower, p) => {
+    let pos = Math.max(p, scannedTo[lower ? 1 : 0]);
+    while (pos < n) {
+      while (pos < n && isSpace(text[pos])) pos++;
+      if (pos >= n) break;
+      for (const [re, why, lowerOnly, ahead] of rules) {
+        if (lowerOnly && !lower) continue;
+        re.lastIndex = pos;
+        if (re.test(text) && (!ahead || ahead(pos))) return why;
+      }
+      let e = pos;
+      while (e < n && !isSpace(text[e])) e++;
+      budget -= e - pos;
+      if (budget < 0) return GIT_TOO_COMPLEX;
+      pos = e;
+    }
+    scannedTo[lower ? 1 : 0] = n;
+    return null;
+  };
   for (let m; (m = start.exec(text)); ) {
     const from = m.index + m[0].length;
     const lim = mentionLimit(m.index);
+    badPos = -1;
     let r = walk(m, from, lim < 0 ? n : lim);
     if (r === 'limit' && lim >= 0) r = walk(m, from, n); // no subcommand before the closing quote: judge as today
+    // An unparseable word inside a quoted mention is no reason to ask by itself, but the rest may still be run by another shell (cmd /c).
+    if (r === 'bad') r = wordScan(m[0].startsWith('git'), badPos) || 'bad';
     if (r !== 'sub' && r !== 'limit' && r !== 'bad') return r;
   }
   return null;
