@@ -1,42 +1,52 @@
-# Review #75
+# Review #75 (round 2)
 VERDICT: changes-requested
 
 ## Checks
-- `node --test hooks/` (HEAD suite, HEAD guard) → 887 tests, 886 pass, 0 fail, 1 skipped (pre-existing skip), 74.7 s
-- BASE suite (`git show BASE:hooks/guard.test.js`) with `GUARD_SCRIPT=<HEAD hooks/guard.js>` → 808 tests, 807 pass, 1 fail: only the #73 loop-body known-limit allow row, which AC1 flips on purpose. No other BASE allow or deny row changes decision.
-- HEAD suite with `GUARD_SCRIPT=<BASE guard.js>` → every new #75 deny row fails on BASE (dd x4, loop x3 plus the flipped row, PS home/env/drive x13, Bash `$HOME/` x2, grep AC7 x4, AC8 x6) and so does the dd timing row. `rm -rf ${HOME}/` already denied on BASE, as design.md expects. The regression rows are real.
-- Focus probes, BASE → HEAD, from the scratchpad probe script: `find . -name x -delete` allow → allow; `grep -rl foo . | xargs rm -rf` allow → allow; PS `Get-ChildItem . -Include *.tmp | Remove-Item` allow → allow; PS `Get-ChildItem . -Recurse -Include *.tmp | Remove-Item -Recurse -Force` allow → allow.
-- 500 KB timing probes on HEAD: all under 260 ms. Inputs covered `${HOME}` followed by 500 KB of backslashes, repeated `${HOME}\` statements, 500 KB of quoted `(`, repeated `-e`, `-e` plus blank runs, nested `while ... do` x40K, a run of dd backslash continuations, a run of `done;`, repeated `[a]*` and home words repeated. Every new reader is linear.
+- `node --test <worktree>/hooks/` (HEAD suite, HEAD guard) → 899 tests, 898 pass, 0 fail, 1 skipped (the existing skip), 72.6 s
+- BASE `hooks/guard.test.js` with `GUARD_SCRIPT=<HEAD guard.js>` → only one failure: the #73 loop-body allow row that AC1 flips on purpose. No other BASE row changes its decision.
+- HEAD `hooks/guard.test.js` with `GUARD_SCRIPT=<round-1 guard.js (dd3c23e)>` → 10 of 878 fail, and they are exactly the new round-2 rows: 4 nested-loop deny rows, `-fpats`, `-ex*` and `-rlfpats` deny rows, the 12-backslash `$env:USERPROFILE` deny row, and the `$HOME\ Documents` and `~\ x` allow rows. The new rows test what they claim to test.
+- Probe set of 100 commands (scratchpad `rv75r2/probe.js`, `probe2.js`), run on BASE, round 1 and HEAD:
+  - Loop carry, deny direction. All of these deny: the three nested forms from round 1; multi-line nesting; double nesting; two inner loops in a row; inner `until`, `select` and `for ((;;))` loops; an inner loop piped to `cat`; `[ -n "$f" ]` and `&& true` inside the head; `echo do` and `echo done` inside the body; a second piped loop after the first one closes.
+  - Loop carry, allow direction. All of these allow: `for f in build/*; do rm -rf "$f"; done`; a nested `for` over `build/*`; `while read f; do rm -rf "$f"; done < list.txt`; multi-line `for`; `ls build | while ...`; `echo build | while ...`; `find . -name '*.bak' | while ...`; `cat list | while ...` with a nested loop; `git ls-files -d | while ...`; `for d in */; do (cd "$d" && rm -rf node_modules); done`; `rm -rf build` or a `for f in build/*` loop after a carried loop closes (on the same line, on a new line, or after `&&`); stray `do;` and `done;` at the top level.
+  - Grep clusters, deny direction: `-fpats`, `-rlfpats`, `-ex*`, `-rlex*`, `-ex?`, `-Eex?`, `-e.`, `-e^`, `-rle''`, `-rle ""`, `-rle 'x*'`, `-rlf pats`, `-rlv -fpats`, `-e'.*'`, `-efoo .`.
+  - Grep clusters, allow direction: `-rli`, `-rlw`, `-rlF`, `-rlm1`, `-rle foo`, `-rlie foo`, `-efoo src`, `-efoo -e bar src`, `-rlZ ... xargs -0`, `--include=*.tmp`, `-rlE "foo|bar" src`.
+  - `grep -rl -ief pats foo .` went from deny in round 1 to allow on HEAD. That is correct: in GNU grep, `-ief` means `-i -e f`, and `f` is a filter.
+- 500 KB timing probes on HEAD (scratchpad `rv75r2/timing.js`), 90-172 ms each:
+  - loop counting: 500 KB of `do`; `for g in a; do :; done;` pairs; 15K-deep nesting followed by an rm; 500 KB of `done;` at depth 0;
+  - grep clusters: repeated `-rlex*` and `-rlfpats`; one 500 KB attached `-e` value; a 500 KB cluster with no `e`;
+  - home words: repeated `$HOME\ `; `$HOME` followed by 500 KB of backslashes and ` x`; `$env:USERPROFILE` followed by 500 KB of backslashes; repeated `$env:USERPROFILE\\\ `; a word of 250 KB of letters plus 250 KB of slashes.
+  - Everything stays linear.
 - No lint or build is configured (no package.json).
 
 ## Spec
-- AC1 loop body deny, plus the #73 row flipped with a note → met (guard.js:676-681, :736, :630; guard.test.js:681-682 and the #75 block). The carry still ends early when a nested loop opens right after `do` or `then` (see Findings).
-- AC2 filtered `.` and `echo build` stay allowed → met (#75 block allow rows; probe confirms)
-- AC3 dd continuation deny (LF, CRLF, chained) → met (guard.js:341-342; 4 rows that fail on BASE)
-- AC4 dd allow rows → met
-- AC5 home with a trailing separator, `$env:HOME`, `C:\*.*` deny → met (guard.js:373-375, :402-417, :656-662)
-- AC6 subfolder allow rows → met (rows pass; the existing `Set-Location ${env:HOME}` row still allows)
-- AC7 regex no-filter patterns → met (guard.js:436-441, :701-702)
-- AC8 listed grep forms → met (guard.js:565-569, :599-606, :685-686). The plan's scope line "a pattern attached to its option (`-e...`) is read as the pattern; a pattern file (`-f`) means no filter" is only partly met (see Findings).
-- AC9 stage.del known-limit rows → partial. Both rows exist and allow, but they say "see the stage.del follow-up issue" and give no number. AC9 asks that each row "points to the follow-up issue", and that issue (#81) now exists.
-- AC10 full suite passes, no BASE row changes except the loop row, 500 KB rows for each new check → met
-- Scope creep: none that matters. `$env:USERPROFILE/`, `$env:HOMEDRIVE/` and repeated trailing separators are now targets, although design.md listed them as out of scope. That only fails closed, in line with the plan's widening assumption.
+- Round 1, nested loop depth → fixed (guard.js:684-686, :747). `do` and `done` are counted at command position. The three reviewed forms and double nesting deny, and ordinary `for`/`while` loops still allow (see Checks).
+- Round 1, grep cluster stops at `e`/`f` → fixed (guard.js:567-581). `-fpats`, `-ex*` and `-rlfpats` deny; attached filter patterns such as `-efoo src` allow.
+- Round 1, AC9 comments → fixed (guard.test.js:775-777 point to #81).
+- Round 1 Minor, 24 cap on the stripped word → fixed (guard.js:403-407). 9, 12 and 40 backslashes and 30 slashes after `$env:USERPROFILE` deny; long non-home words with trailing slashes still allow.
+- Round 1 Minor, `$HOME\ Documents` escaped space → done for plain Bash, but it opens a hole for PowerShell run from the Bash tool (see Findings).
+- AC1-AC10 → met as in round 1. AC5's PowerShell `$HOME\` is now allowed again when PowerShell runs from the Bash tool and a word follows it (Findings).
+- Scope creep: none.
 
 ## Findings
-- [Important] hooks/guard.js:676-681. Loop carry ends at an inner `done` when the inner loop opens right after `do` or `then`. Depth only grows for `while`/`until`/`for`/`select` at command position, and the word after `do`/`then` is not at command position, so the inner `done` brings `loopDepth` to 0 and the later rm loses the target. Verified on HEAD as allowed: `find / -name x | while read f; do for g in a b; do echo; done; rm -rf "$f"; done`, `find / -name x | while read f; do while read g; do :; done < x; rm -rf "$f"; done`, and `... do if true; then for g in a; do :; done; fi; rm -rf "$f"; done`. The same commands deny when the inner loop follows `;` (`do echo; for ...`) or starts its own line. The plan requires "every delete in the loop body (up to `done`)", and implement.md claims nested depth works. → Count `do` (+1) and `done` (-1) instead of the loop words: every `do` sits at command position right after a separator, which is what design.md task 1 specified. Activate the loop at :736 so that the outer `do` brings the depth to 1, and end the carry when a `done` brings it back to 0. Add deny rows for the three commands above. (confidence 85)
-- [Important] hooks/guard.js:567-570. An attached grep value inside a short-option cluster is still not read; only the last character of the cluster is checked. `grep -rl -fpats foo . | xargs rm -rf` (attached pattern file) and `grep -rl -ex* foo . | xargs rm -rf` (attached match-everything pattern) are both allowed on HEAD, as on BASE: the next operand `foo` is taken as the pattern. This is the symptom the issue names ("A pattern attached to its option is not read as the pattern"). The plan's scope says attached `-e...` values are read and `-f` means no filter, and design.md task 8 spells out the fix. → In the cluster loop, stop at the first `e` or `f`. For `f`, set `st.all = true`. For `e`, if the rest of the word is empty set `st.takesPat`; if `!isFilterPattern(rest, true)` set `st.all`; never set `st.pattern` from the rest. That also stops the letters of an attached pattern (`-elx`) from being read as `-l`/`-v`. Add deny rows for the two commands above and keep `grep -rl -efoo . | xargs rm -rf` denying. (confidence 85)
-- [Important] hooks/guard.test.js:764-766. The AC9 known-limit rows name no issue: "see the stage.del follow-up issue". AC9 requires each row to point to the follow-up issue, and design.md task 10 gives the comment text with `#81`. → Replace both trailing comments, and the block comment at :764, with a reference to #81. (confidence 90)
+- [Important] hooks/guard.js:674. The escaped-space exception applies to every non-PowerShell scan: `!ps` means the Bash tool, not Bash syntax. PowerShell text that runs from the Bash tool is still read in that mode, and the suite treats that path as in scope (guard.test.js:424, :486, :506 are Bash-tool `pwsh -c` deny rows). So these are allowed on HEAD although round 1 denied them:
+  - `pwsh -c 'Remove-Item -Recurse -Force $HOME\ x'`
+  - `pwsh -Command 'Remove-Item -Recurse -Force $HOME\ x'`
+  - `powershell -c 'Remove-Item -Recurse -Force $env:USERPROFILE\ x'`
+
+  In PowerShell, `$HOME\` and `x` are two separate path arguments, so each of these deletes the home folder. On this Windows setup the Bash tool is Git Bash, which makes calling `powershell -c` from it a realistic path.
+
+  Limiting the rule to `clean && quote === null` does not work: a scratch copy shows that `rm -rf $HOME\ Documents` is not clean text, so the plain-Bash allow rows would go back to deny.
+
+  → Fix: drop the escaped-space rule (guard.js:673-674) and its two allow rows. That restores round 1's fail-closed behavior, which round 1 rated Minor and acceptable. Add Bash-tool deny rows for the three commands above. (confidence 85)
 
 ## Minor
-- hooks/guard.js:405-407. In Bash, a home word followed by an escaped space is now a target: `rm -rf $HOME\ Documents` and `rm -rf ~\ x` changed from allow to deny, although they name a sibling path, not home. This fails closed and is rare.
-- hooks/guard.js:403. With the 24-character cap, `$env:USERPROFILE` followed by 9 or more backslashes is no longer a target (8 deny, 9 allow). This is contrived. Because the strip loop is already bounded, the cap could cover the stripped word instead.
-- `find . -name '*.bak' | sort | while read f; do rm -rf "$f"; done` changed from allow to deny. This matches the existing #73 rule (`find . -name '*.bak' | sort | xargs rm -rf` already denies on BASE), so it is consistent, but it is a new deny for a plausible command.
-- hooks/guard.test.js #75 block. No row covers a nested loop in the body, although implement.md lists "nested depth" as a verified behavior (see the first finding).
+- hooks/guard.js:567-581. An attached `-e` value never marks the pattern as given, so the next operand is read as the pattern. `grep -rl -efoo . | xargs rm -rf` therefore still denies (the `.` is taken as the pattern). This fails closed and the change keeps it on purpose, with a test row.
 
 ## Knowledge candidates
-- GUARD_SCRIPT: environment variable that points the guard test suite at another guard.js, for example to run new rows against BASE (seen: hooks/guard.test.js:6)
-- HOME_WORDS: home spellings (`~`, `$home`, `$env:userprofile`, `$env:homedrive`, `$env:home`) that stay targets with any number of trailing `\` or `/` (seen: hooks/guard.js:375, isTarget)
-- loop carry (`loopDepth`): a `while` stage fed by a pipe that carries a target gives that target to every rm/Remove-Item until its `done`; Bash clean text only (seen: hooks/guard.js:618, :736)
+- `!ps` in deleteDeny: it means "not the PowerShell tool", not "Bash syntax". PowerShell text run through the Bash tool (`pwsh -c '...'`) is scanned with Bash-tool rules, so any Bash-only exception also applies to nested PowerShell (seen: hooks/guard.js:674, guard.test.js:424).
+- Loop body counting: the carry starts when a piped `while` head ends with a target (`loopArmed`). The next `do` at command position opens depth 1, every later `do` adds one, and every `done` subtracts one (seen: hooks/guard.js:684-686, :747).
 
 ## Out of scope
-- none new. The stage.del forms (#81), and the globs under home, root and the current folder, root loops, cmd `del /s C:\*.*` and `$env:SystemDrive` (#82), are already filed. Piped `until`/`select` loops (for example `find / -print | until false; do rm -rf x; done`, allowed) are excluded by plan Assumptions.
+- `rm -rf ////` (repeated slashes for the root) is allowed on BASE and HEAD. GNU rm's preserve-root check still stops it at run time, but the guard has no row for it. Not covered by #82 as filed.
+- `for x in a; do find / -name x | while read f; do echo; done; done; rm -rf build` denies on BASE and HEAD. A find run that opens after `do` is not bare, so it stays open across separators. This fails closed and is not new.
+- #81 (stage.del) and #82 (globs under home, root and the current folder, loops over the root, `del /s C:\*.*`, `$env:SystemDrive`) are already filed.

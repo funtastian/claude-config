@@ -16,3 +16,5 @@ log:
 - 2026-12-06 dev round 2 dispatched
 - 2026-12-06 dev round 2 done
 - 2026-12-06 reviewer round 2 dispatched
+- 2026-12-06 reviewer round 2 91K changes-requested (1 important, caused by the SM-requested escaped-space minor); round 3 reverts it
+- 2026-12-06 dev round 3 dispatched
