@@ -390,3 +390,76 @@ scanTimed('one huge word after the flags', '"rm" -rf ' + 'a'.repeat(KB500), 'all
 scanTimed('500 KB of backslashes then a root delete', '\\'.repeat(KB500) + ' "rm" -rf /', 'deny');
 scanTimed('Start-Process with 100000 array items', 'Start-Process cmd -ArgumentList ' + '"/q",'.repeat(KB500 / 5) + '"/c rd /s /q C:\\"', 'deny', 'PowerShell');
 scanTimed('Remove-Item -Force and many separators', 'Remove-Item -Force x' + ' ; y'.repeat(KB500 / 4), 'allow', 'PowerShell');
+
+// ---- #70 task 1: Remove-Item rule is linear and stops at separators
+const RI = 'Remove-Item -Recurse -Force x ';
+scanTimed('Remove-Item repeated, harmless target (AC1)', RI.repeat(KB500 / RI.length), 'allow', 'PowerShell');
+scanTimed('Remove-Item repeated, ending in a root (AC2)', RI.repeat(KB500 / RI.length) + 'Remove-Item -Recurse -Force C:\\', 'deny', 'PowerShell');
+table('allow', [
+  'Remove-Item -Recurse -Force x; Get-ChildItem C:\\',
+  'Remove-Item -Recurse -Force x && Get-ChildItem C:\\',
+  'Remove-Item -Recurse -Force x | Get-ChildItem C:\\',
+], 'PowerShell');
+table('deny', ['Remove-Item -Recurse -Force x; Remove-Item -Recurse -Force C:\\'], 'PowerShell');
+
+// ---- #70 task 2: rm rule is linear and stops at separators
+table('allow', ['rm -rf build 2>/dev/null; ls ~', 'rm -rf build && ls /', 'rm -rf build | ls ~']);
+table('deny', ['rm -rf build; rm -rf /', 'rm -rf "a;b" /']);
+const RM = 'rm -rf x ';
+scanTimed('rm repeated, harmless target (AC2)', RM.repeat(KB500 / RM.length), 'allow');
+scanTimed('rm repeated, ending in a root (AC2)', RM.repeat(KB500 / RM.length) + 'rm -rf /', 'deny');
+// ---- #70 task 3: PowerShell redirect-all-streams is not a wildcard target
+table('allow', [
+  'Remove-Item -Recurse -Force .\\dist *>$null',
+  'Remove-Item -Recurse -Force .\\dist *>> log.txt',
+  'Remove-Item -Recurse -Force .\\dist *>&1',
+], 'PowerShell');
+table('deny', ['Remove-Item -Recurse -Force * *>$null', 'Remove-Item -Recurse -Force *'], 'PowerShell');
+table('deny', ['rm -rf x *>/dev/null']);
+// ---- #70 task 4: PowerShell rd / rmdir alias of Remove-Item
+table('deny', [
+  'rd -Recurse -Force C:\\', 'rmdir -Recurse -Force C:\\', 'rd -r -fo D:\\', 'rmdir -Recurse -Force ~',
+], 'PowerShell');
+table('deny', ['pwsh -c "rd -Recurse -Force C:\\"']);
+table('allow', ['rd -Recurse -Force .\\build', 'rmdir .\\build'], 'PowerShell');
+const RDP = 'rd -Recurse -Force x ';
+scanTimed('PowerShell rd repeated, harmless target (AC2)', RDP.repeat(KB500 / RDP.length), 'allow', 'PowerShell');
+scanTimed('PowerShell rd repeated, ending in a root (AC2)', RDP.repeat(KB500 / RDP.length) + 'rd -Recurse -Force C:\\', 'deny', 'PowerShell');
+// ---- #70 task 5: cmd rd /s is judged by the scan only; a crossed run (after & or |) still denies a drive root
+const RDC = 'rd /s /q x ';
+scanTimed('cmd rd repeated, harmless target (AC2)', RDC.repeat(KB500 / RDC.length), 'allow');
+scanTimed('cmd rd repeated, ending in a root (AC2)', RDC.repeat(KB500 / RDC.length) + 'rd /s /q C:\\', 'deny');
+table('deny', ['rd /s /q x && dir D:', 'rd /s /q x && rd /s /q .']);
+table('deny', ['rd /s /q x | dir C:\\'], 'PowerShell');
+table('allow', ['rd /s /q build && cd ..']);
+
+// ---- #70 round 2: findings F1-F3
+// F1: `*>` is only the redirect operator outside quotes; in a quoted inner bash command `*` is a glob
+table('deny', ["bash -c 'rm -rf *>/dev/null'", 'bash -c "rm -rf *>/dev/null"', "wsl sh -c 'rm -rf *>/dev/null'"], 'PowerShell');
+// F2: a stored delete word (quoted, after `=`, argument to an alias command) keeps its run open across separators
+table('deny', ["R='rm -rf'; $R /", 'R="rm -rf"; $R ~', 'alias x=rm; x -rf /']);
+table('deny', ["$r = 'Remove-Item'; & $r -Recurse -Force C:\\", 'Set-Alias x Remove-Item; x -Recurse -Force C:\\'], 'PowerShell');
+table('allow', ['sudo rm -rf build; ls /', 'command rm -f x && ls ~']);
+// F3: a long cmd switch word is still /s
+table('deny', ['rd /s/q/s/q/s/q/s/q/s C:\\'], 'Bash');
+table('deny', ['cmd /c "rd /s/q/s/q/s/q/s/q/s C:\\"'], 'PowerShell');
+// ---- #70 round 3: prefix words keep command position (git global options, exec-now wrappers); other `rm` words do not
+// git prefix
+table('deny', ['git rm -rf x; rm -rf /']);
+table('allow', ['git rm -rf x; ls /']);
+// S5 two-way: ask decisions on git rm keep holding with global options and wrappers
+table('ask', [
+  'git -C repo rm -r --cached . && git add . && git commit -m x && git push -f',
+  'git -C repo rm -r --cached . && git push -f',
+  'git -c core.x=y rm -r . || git push -f',
+  'git --no-pager rm -r . && git push -f',
+  'git --git-dir=r/.git rm -r . && git push -f',
+  'time rm -r x; git add . && git commit -m x && git push -f',
+  'nice rm -r x; git add . && git push -f',
+  'nohup rm -r x; git add . && git push -f',
+  'doas rm -r x; git add . && git push -f',
+  'exec rm -r x; git add . && git push -f',
+]);
+table('allow', ['git -C repo rm -rf x; ls /', 'time rm -rf x; ls /']);
+// Accepted S5 deviation (design.md): a non-bare `rm` word (docker rm, npm rm, quoted) fails closed
+table('deny', ['docker rm -f web; cp -r conf .']);

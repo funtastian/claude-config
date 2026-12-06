@@ -6,9 +6,8 @@
 // Text that only *mentions* a dangerous pattern (quoted arguments and heredoc bodies of print/search commands) is masked out
 // before matching, but only when every command in the call is such a text command. An error while masking means the
 // original command text is judged (fail closed); it never turns into a pass-through.
-// Recursive deletes (rm, rd/rmdir, Remove-Item) of a root or home target are found by a word scan (deleteDeny); text the scan cannot model is scanned as a whole (fails closed).
+// Recursive deletes (rm, rd/rmdir, Remove-Item) of a root or home target are found only by a word scan (deleteDeny, no regex); text the scan cannot model is scanned as a whole (fails closed).
 
-const dangerTarget = String.raw`(\s|=|^)("|')?(/|~|~/|\$HOME|\$env:USERPROFILE|\$env:HOMEDRIVE|\*|\.|\.\.|[A-Za-z]:\\?|[A-Za-z]:/|/c/?|/\*)("|')?(\s|;|&|\||$)`;
 const R = (s) => new RegExp(s, 'i'); // PowerShell -match is case-insensitive
 
 // ---- git global options ------------------------------------------------------------------------------------------
@@ -122,9 +121,6 @@ function gitAsk(text, ps) {
 }
 
 const deny = [
-  [R(String.raw`\brm\s+(-[a-zA-Z]*r[a-zA-Z]*f|-[a-zA-Z]*f[a-zA-Z]*r|-r\s+-f|-f\s+-r|--recursive\s+--force|--force\s+--recursive)\b.*` + dangerTarget), 'Recursive force delete of a root, home or wildcard path'],
-  [R(String.raw`\bRemove-Item\b(?=.*-Recurse)(?=.*-Force).*` + dangerTarget), 'Recursive force Remove-Item of a root, home or wildcard path'],
-  [R(String.raw`\b(rd|rmdir)\s+/s\b.*\s[A-Za-z]:\\?(\s|$)`), 'Recursive delete of a drive root'],
   [R(String.raw`(^|[;&|]\s*)format(\.com)?\s+[A-Za-z]:|\b(Format-Volume|Clear-Disk|Initialize-Disk)\b|(^|[;&|]\s*)diskpart\b`), 'Disk formatting / partitioning'],
   [R(String.raw`\bmkfs(\.\w+)?\b|\bdd\s+.*of=/dev/`), 'Overwriting a disk device'],
   [R(String.raw`:\(\)\s*\{\s*:\|:&\s*\};:`), 'Fork bomb'],
@@ -134,10 +130,11 @@ const deny = [
 // `deleteDeny(text, ps)` returns a deny reason or null. It reads the text once, left to right, as a stream of words and does not
 // care where commands start: quotes, commas, `=`, parentheses, braces, redirects, separators and backticks are only word breaks,
 // so words inside quotes, subshells and substitutions are seen. A delete word (rm, rd, rmdir, Remove-Item) opens a "run" for its
-// kind; every later word marks the run recursive, force or target; a complete run denies. No regex runs in the loop.
+// kind; every later word marks the run recursive, force or target; a complete run denies. Only tiny regexes on bounded strings run in the loop.
 const DELETE_KINDS = {
   rm: 'Recursive force delete of a root, home or wildcard path',
   rd: 'Recursive delete of a drive root',
+  rdx: 'Recursive delete of a drive root',
   ri: 'Recursive force Remove-Item of a root, home or wildcard path',
 };
 const TARGETS = new Set(['/', '/*', '~', '~/', '$home', '*', '.', '..', '$env:userprofile', '$env:homedrive', '/c', '/c/']);
@@ -152,12 +149,19 @@ function isBreakChar(c) {
     c === '{' || c === '}' || c === '<' || c === '>' || c === '`';
 }
 
+const DELETE_NAMES = [['remove-item', 'ri'], ['rmdir', 'rd'], ['rd', 'rd'], ['rm', 'rm']];
 function deleteKind(w) {
-  let b = w.slice(Math.max(w.lastIndexOf('/'), w.lastIndexOf('\\')) + 1);
-  if (b.length > 15) return null;
-  b = b.toLowerCase();
+  // A delete name that ends the word: the whole word, or after a character outside [a-z0-9_] (the regex \b boundary). Only the
+  // last 16 characters are read, so a huge word costs O(1). A word that starts with "-" (docker --rm) is never a delete word.
+  if (w[0] === '-') return null;
+  let b = (w.length > 20 ? w.slice(-20) : w).toLowerCase(); // longer than any name plus ".exe", so a cut tail never starts a name
   if (b.endsWith('.exe')) b = b.slice(0, -4);
-  return b === 'rm' ? 'rm' : b === 'rd' || b === 'rmdir' ? 'rd' : b === 'remove-item' ? 'ri' : null;
+  for (const [name, kind] of DELETE_NAMES) {
+    if (!b.endsWith(name)) continue;
+    const before = b.length - name.length - 1;
+    if (before < 0 || !/[a-z0-9_]/.test(b[before])) return kind;
+  }
+  return null;
 }
 
 function isTarget(w, noSlash) {
@@ -169,6 +173,7 @@ function isTarget(w, noSlash) {
 
 // Per-kind word classification: marks the run recursive / force / target.
 function markWord(kind, run, w) {
+  if (kind === 'rdx') return w.length <= 3 && /^[a-z]:\\?$/i.test(w); // crossed rd run: only a drive root completes it
   if (kind === 'rm') {
     if (w.length >= 3 && w[0] === '-' && w[1] === '-') {
       const name = w.length <= 11 ? w.slice(2).toLowerCase() : '';
@@ -180,7 +185,7 @@ function markWord(kind, run, w) {
     } else if (isTarget(w, false)) run.target = true;
   } else if (kind === 'rd') {
     // cmd switches are /s /q ...; "/s/q" and "/q/s" are one word.
-    if (w[0] === '/' && w.length <= 16 && w.toLowerCase().split('/').includes('s')) run.rec = true;
+    if (w[0] === '/' && w.toLowerCase().split('/').includes('s')) run.rec = true;
     else if (isTarget(w, true)) run.target = true;
   } else if (w.length >= 2 && w[0] === '-' && w[1] !== '-') {
     const colon = w.indexOf(':');
@@ -215,22 +220,55 @@ function isCleanText(text, ps) {
   return quote === null;
 }
 
+// Words that keep command position for the next word. All of them run what follows at once and store nothing for later.
+const PREFIX_WORDS = new Set(['sudo', 'env', 'command', 'git', 'time', 'nice', 'nohup', 'doas', 'exec']);
+// git global options: with a separate value (-C <path>) or standalone / `=` form; they stay in the prefix after `git`.
+const GIT_OPT_VALUE = new Set(['-c', '--git-dir', '--work-tree', '--namespace']);
+const GIT_OPT_FLAG = /^(-p|--no-pager|--paginate|--no-replace-objects|--bare|--no-optional-locks|--(git-dir|work-tree|namespace)=.*)$/i;
 function deleteDeny(text, ps) {
-  const runs = { rm: null, rd: null, ri: null };
-  const onWord = (w) => {
+  const runs = { rm: null, rd: null, ri: null, rdx: null };
+  const onWord = (w, bare) => {
     const kind = deleteKind(w);
-    if (kind) { if (!runs[kind]) runs[kind] = { rec: false, force: false, target: false }; return null; }
-    for (const k of ['rm', 'rd', 'ri']) if (runs[k] && markWord(k, runs[k], w)) return k;
+    if (kind) {
+      // rd / rmdir is cmd's `rd /s` and also PowerShell's alias of Remove-Item: it opens both runs.
+      // `bare` = the bare, unquoted command word of its segment. Only such a run may close at a separator: a stored or
+      // aliased delete word can run after the separator, so its run stays open (fails closed).
+      for (const k of kind === 'rd' ? ['rd', 'ri'] : [kind]) {
+        if (!runs[k]) runs[k] = { rec: false, force: false, target: false, bare };
+        else if (!bare) runs[k].bare = false;
+      }
+      return null;
+    }
+    for (const k of ['rm', 'rd', 'ri', 'rdx']) if (runs[k] && markWord(k, runs[k], w)) return k;
     return null;
   };
   const n = text.length;
   const clean = isCleanText(text, ps);
   let quote = null;
   let ws = -1;
+  let gitOpts = false; // right after `git` (and its options): the next word may be a global option
+  let valueEnd = -1; // end of the last git option value
+  let optValue = false; // the previous word was a git option that takes a separate value
+  let cmdPos = true; // no word yet in this segment, apart from prefix words (PREFIX_WORDS, git global options)
   for (let i = 0; i <= n; i++) {
     if (i < n && !isBreakChar(text[i])) { if (ws < 0) ws = i; continue; }
     if (ws >= 0) {
-      const k = onWord(text.slice(ws, i));
+      const w = text.slice(ws, i);
+      // PowerShell redirect-all-streams (`*>`, `*>>`, `*>&1`): a lone `*` right before `>` that starts a word is the operator, not a target.
+      // Only in clean text and outside quotes: inside a quoted inner bash command the `*` is a glob.
+      const redirect = ps && clean && quote === null && w === '*' && text[i] === '>' && (ws === 0 || isSpace(text[ws - 1]));
+      const nq = (ch) => ch === undefined || (ch !== '"' && ch !== "'" && ch !== '=');
+      const bare = clean && quote === null && cmdPos && nq(text[ws - 1]) && nq(text[i]);
+      const k = redirect ? null : onWord(w, bare);
+      if (cmdPos) {
+        const lw = w.toLowerCase();
+        if (optValue) { optValue = false; valueEnd = i; }
+        else if (valueEnd >= 0 && text[ws - 1] === '=' && ws - 1 === valueEnd) valueEnd = i; // `-c name=value`: `=` splits the value into words
+        else if (gitOpts && (w === '-C' || GIT_OPT_VALUE.has(lw))) optValue = true;
+        else if (gitOpts && GIT_OPT_FLAG.test(w)) { /* stays in the prefix */ }
+        else if (PREFIX_WORDS.has(lw)) gitOpts = lw === 'git';
+        else cmdPos = false;
+      }
       ws = -1;
       if (k) return DELETE_KINDS[k];
     }
@@ -240,7 +278,17 @@ function deleteDeny(text, ps) {
     if (quote !== null) continue;
     const sep = c === ';' || (c === '|' && text[i - 1] !== '>') || (c === '\n' && !ps) ||
       (c === '&' && !'<>'.includes(text[i - 1] ?? 'x') && !'<>'.includes(text[i + 1] ?? 'x'));
-    if (sep) { runs.rm = null; runs.ri = null; if (c !== ';') runs.rd = null; }
+    if (sep) {
+      cmdPos = true; gitOpts = false; optValue = false; valueEnd = -1;
+      if (runs.rm && runs.rm.bare) runs.rm = null;
+      if (runs.ri && runs.ri.bare) runs.ri = null;
+      if (c === '\n') { if (runs.rd && runs.rd.bare) runs.rd = null; runs.rdx = null; }
+      else if (c !== ';' && (!runs.rd || runs.rd.bare)) {
+        // A cmd `rd /s` that crosses & or | keeps denying a drive root later on the line (crossed run).
+        if (runs.rdx || (runs.rd && runs.rd.rec)) runs.rdx = { rec: true, force: true, target: false };
+        runs.rd = null;
+      }
+    }
   }
   return null;
 }
