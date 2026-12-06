@@ -19,3 +19,9 @@ After #72, the guard's delete scan denies some everyday commands that were allow
 
 Done when: each command above has a test row with the intended decision. The first seven are allowed. No row that #72 denies turns into an allow, unless the issue says why.
 
+
+## Comments
+Seen again while working on #72 (review round 2): two root causes behind the over-blocking.
+- `isCleanText` marks text unclean when it has `(` or `#`, even inside quotes. That causes most of the unclean-text cases.
+- The PowerShell scanner never treats a newline as a statement separator (`(c === '\n' && !ps)` in deleteDeny). So the pipe carry and the runs continue into the next statement: `Get-Item C:\ | Select-Object -First 5` followed by a newline and `Remove-Item -Recurse -Force .\build` is denied.
+Also: the comment at guard.js:327 should name the two `pipeOpen` exceptions. #72 is merged, so this issue is unblocked.
