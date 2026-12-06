@@ -1,0 +1,4 @@
+issue: #81   lane: L   branch: 81-guard-command-word   base: c6a2e6c2a73a50eb30c09a805c44c67f6d0ec09b
+worktree: /c/Users/Kontrabastian/Documents/projects/claude-config/.claude/worktrees/81-guard-command-word
+log:
+- 2026-12-06 started
