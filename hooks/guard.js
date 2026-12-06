@@ -235,7 +235,10 @@ function deleteDeny(text, ps) {
   for (let i = 0; i <= n; i++) {
     if (i < n && !isBreakChar(text[i])) { if (ws < 0) ws = i; continue; }
     if (ws >= 0) {
-      const k = onWord(text.slice(ws, i));
+      const w = text.slice(ws, i);
+      // PowerShell redirect-all-streams (`*>`, `*>>`, `*>&1`): a lone `*` right before `>` that starts a word is the operator, not a target.
+      const redirect = ps && w === '*' && text[i] === '>' && (ws === 0 || isSpace(text[ws - 1]));
+      const k = redirect ? null : onWord(w);
       ws = -1;
       if (k) return DELETE_KINDS[k];
     }

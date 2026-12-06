@@ -407,5 +407,13 @@ table('deny', ['Remove-Item -Recurse -Force x; Remove-Item -Recurse -Force C:\\'
 table('allow', ['rm -rf build 2>/dev/null; ls ~', 'rm -rf build && ls /', 'rm -rf build | ls ~']);
 table('deny', ['rm -rf build; rm -rf /', 'rm -rf "a;b" /']);
 const RM = 'rm -rf x ';
+// ---- #70 task 3: PowerShell redirect-all-streams is not a wildcard target
+table('allow', [
+  'Remove-Item -Recurse -Force .\\dist *>$null',
+  'Remove-Item -Recurse -Force .\\dist *>> log.txt',
+  'Remove-Item -Recurse -Force .\\dist *>&1',
+], 'PowerShell');
+table('deny', ['Remove-Item -Recurse -Force * *>$null', 'Remove-Item -Recurse -Force *'], 'PowerShell');
+table('deny', ['rm -rf x *>/dev/null']);
 scanTimed('rm repeated, harmless target (AC2)', RM.repeat(KB500 / RM.length), 'allow');
 scanTimed('rm repeated, ending in a root (AC2)', RM.repeat(KB500 / RM.length) + 'rm -rf /', 'deny');
