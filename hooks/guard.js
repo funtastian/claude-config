@@ -59,20 +59,13 @@ const RESET_HARD_TOKEN = /\s(?:--hard|"--hard"|'--hard')(?![^\s;&|()<>"'])/iy;
 const RESET_MERGE_TOKEN = /\s(?:--(?:merge|keep)|"--(?:merge|keep)"|'--(?:merge|keep)')(?![^\s;&|()<>"'])/iy;
 // Per text, the shared end of a git subcommand's own arguments: nextTerm[p] = the first unhidden (outside a quote) argument end at or
 // after p: a line end (not a continuation of the tool's dialect), `;`, `|`, `&` (not part of a redirection like 2>&1, >&2, &>x), or a `#`
-// after whitespace. Redirections (`<`, `>`) do not end the arguments. Built in two linear passes; an unterminated quote hides the
-// separators after it (fails closed).
-function buildArgIndex(text, ps) {
+// after whitespace. Redirections (`<`, `>`) do not end the arguments. Two readings, each in linear passes: the plain reading (every quote
+// char toggles, escapes ignored; an unterminated quote hides the separators after it: fails closed) and the shell reading (an escape char
+// escapes the next char, so an escaped quote or separator hides nothing and opens nothing; PowerShell block comments hide their text).
+// The end is the later of the two, so no argument end the plain reading gave is ever lost.
+function termTable(text, ps, hidden, run) {
   const n = text.length;
-  const esc = ps ? '`' : '\\';
   const nextTerm = new Int32Array(n + 1).fill(n);
-  const hidden = new Uint8Array(n);
-  const run = new Int32Array(n + 1); // run[p] = length of the run of esc chars ending at p - 1
-  let q = '';
-  for (let p = 0; p < n; p++) {
-    const c = text[p];
-    if (q) { hidden[p] = 1; if (c === q) q = ''; } else if (c === '"' || c === "'") { q = c; hidden[p] = 1; }
-    run[p + 1] = c === esc ? run[p] + 1 : 0;
-  }
   for (let p = n - 1; p >= 0; p--) {
     const c = text[p];
     let term = false;
@@ -89,7 +82,53 @@ function buildArgIndex(text, ps) {
     }
     nextTerm[p] = term ? p : nextTerm[p + 1];
   }
-  return { nextTerm };
+  return nextTerm;
+}
+// Shell reading: hidden[p] = 1 for chars inside quotes, escapes and the char they escape, and PowerShell block comments.
+function shellHidden(text, ps) {
+  const n = text.length;
+  const esc = ps ? '`' : '\\';
+  const hidden = new Uint8Array(n);
+  let q = ''; // '"', "'" or '$' (Bash $'...')
+  for (let p = 0; p < n; p++) {
+    const c = text[p];
+    if (q === "'") { hidden[p] = 1; if (c === "'") q = ''; continue; }
+    if (q !== '' && c === esc) { hidden[p] = 1; if (p + 1 < n) hidden[++p] = 1; continue; }
+    if (q !== '') { hidden[p] = 1; if (c === (q === '"' ? '"' : "'")) q = ''; continue; }
+    if (c === esc) { hidden[p] = 1; if (p + 1 < n) hidden[++p] = 1; }
+    else if (c === '"' || c === "'") { q = c; hidden[p] = 1; }
+    else if (c === '$' && text[p + 1] === "'" && !ps) { q = '$'; hidden[p] = hidden[++p] = 1; }
+    else if (ps && c === '<' && text[p + 1] === '#') {
+      const j = text.indexOf('#>', p + 2);
+      const e = j < 0 ? n : j + 2;
+      hidden.fill(1, p, e);
+      p = e - 1;
+    }
+  }
+  return hidden;
+}
+function buildArgIndex(text, ps) {
+  const n = text.length;
+  const esc = ps ? '`' : '\\';
+  const hidden = new Uint8Array(n);
+  const run = new Int32Array(n + 1); // run[p] = length of the run of esc chars ending at p - 1
+  let q = '';
+  for (let p = 0; p < n; p++) {
+    const c = text[p];
+    if (q) { hidden[p] = 1; if (c === q) q = ''; } else if (c === '"' || c === "'") { q = c; hidden[p] = 1; }
+    run[p + 1] = c === esc ? run[p] + 1 : 0;
+  }
+  const plain = termTable(text, ps, hidden, run);
+  const shell = termTable(text, ps, shellHidden(text, ps), run);
+  for (let p = 0; p <= n; p++) if (shell[p] > plain[p]) plain[p] = shell[p];
+  return { nextTerm: plain };
+}
+// nearest `#>` start at or after each position, or -1 (one right-to-left pass).
+function nextCloseTable(text) {
+  const n = text.length;
+  const t = new Int32Array(n + 2).fill(-1);
+  for (let p = n - 2; p >= 0; p--) t[p] = text[p] === '#' && text[p + 1] === '>' ? p : t[p + 1];
+  return t;
 }
 // nearest token start at or after each position, or -1 (one right-to-left pass).
 function nextTokenTable(text, token) {
@@ -363,27 +402,14 @@ function gitAsk(text, ps) {
   return view === text ? null : gitAskChain(view, ps);
 }
 
-const isLineTerm = (c) => c === '\n' || c === '\r' || c === '\u2028' || c === '\u2029';
 const FORCE_TOKEN = /\s(?:(?:--force|-f)(?:\s|$|\)|")|(?:"--force"|"-f"|'--force'|'-f')(?![^\s;&|()<>"']))/iy;
 const MAIN_TOKEN = /\b(main|master)\b/iy;
-// ahead[i] = a token starts at i, or text[i] is not a line terminator and ahead[i + 1] (the old `.*` tail, in one right-to-left pass).
-function aheadTable(text, token) {
-  const n = text.length;
-  const t = new Uint8Array(n + 1);
-  for (let i = n - 1; i >= 0; i--) {
-    token.lastIndex = i;
-    t[i] = token.test(text) || (!isLineTerm(text[i]) && t[i + 1] === 1) ? 1 : 0;
-  }
-  return t;
-}
-
 function gitScan(text, ps) {
   const n = text.length;
   const start = /\bgit(\.exe)?\s+/gi;
   let budget = 4 * n + 100000; // total characters the scans may read; a pathological input runs out and asks
-  let forceAhead = null;
-  let mainAhead = null;
   let argIdx = null;
+  let cmtTable = null;
   const tables = new Map();
   const ctx = {
     ps,
@@ -396,10 +422,12 @@ function gitScan(text, ps) {
       return p >= 0 && t[p] !== -1 && t[p] < stop;
     },
     tokenIn: (token, p) => ctx.tokenBetween(token, p, ctx.argEnd(p)),
+    // Start of the nearest `#>` at or after p, or -1 (PowerShell block comment end).
+    cmtClose: (p) => (cmtTable ??= (budget -= n, nextCloseTable(text)))[p],
   };
   const rules = [
-    [/push\b/iy, 'Force push rewrites remote history (use --force-with-lease if you must)', false, (p) => (forceAhead ??= aheadTable(text, FORCE_TOKEN))[p + 4] === 1],
-    [/push\b/iy, 'Pushing directly to main/master', false, (p) => (mainAhead ??= aheadTable(text, MAIN_TOKEN))[p + 4] === 1],
+    [/push\b/iy, 'Force push rewrites remote history (use --force-with-lease if you must)', false, (p) => ctx.tokenBetween(FORCE_TOKEN, p + 4, ctx.argEnd(p + 4))],
+    [/push\b/iy, 'Pushing directly to main/master', false, (p) => ctx.tokenBetween(MAIN_TOKEN, p + 4, ctx.argEnd(p + 4))],
     ...gitRules.map(([re, why, lowerOnly, args]) => [re, why, lowerOnly, args ? (() => args(text, re.lastIndex, ctx)) : null]),
   ];
   // Quoted git mention (clean text only): a match that is a whole quoted word without `$` is read only up to its closing quote.
@@ -431,6 +459,14 @@ function gitScan(text, ps) {
     let options = 0;
     let afterOption = false;
     while (pos < limit) {
+      // A PowerShell block comment among the words counts as whitespace (it is no option and does not change afterOption); unterminated: the walk ends.
+      if (ps && text[pos] === '<' && text[pos + 1] === '#') {
+        const close = ctx.cmtClose(pos + 2);
+        if (close < 0) return 'limit';
+        pos = close + 2;
+        while (pos < limit && isSpace(text[pos])) pos++;
+        continue;
+      }
       for (const [re, why, lowerOnly, ahead] of rules) {
         if (lowerOnly && !lower) continue;
         re.lastIndex = pos;

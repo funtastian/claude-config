@@ -1090,3 +1090,46 @@ scanTimed('#81 for loops repeated', 'for f in build/*; do rm -rf "$f"; done; '.r
 scanTimed('#81 for loops repeated, ending in a root loop', 'for f in build/*; do rm -rf "$f"; done; '.repeat(KB500 / 38) + 'for f in /*; do rm -rf "$f"; done', 'deny');
 scanTimed('#81 while-read pipes repeated', 'ls build | while read f; do rm -f "build/$f"; done; '.repeat(KB500 / 50), 'allow');
 scanTimed('#81 while-read pipes repeated, ending in a root carry', 'ls build | while read f; do rm -f "build/$f"; done; '.repeat(KB500 / 50) + 'echo / | while read x; do rm -rf "$x"; done', 'deny');
+
+// ==== #88: git rules: block comments, escaped quotes and separators, quotes and escapes inside option words, push argument reach ====
+{
+  const PS88 = 'PowerShell';
+  const rep88 = (s) => s.repeat(Math.ceil(KB500 / s.length));
+  const LC88 = 'local changes';
+  const UT88 = 'untracked';
+  const FP88 = 'Force push';
+  const asks88 = (tool, cmds, keyword) => { for (const c of cmds) test(`#88 ${tool} ask (${keyword}): ${JSON.stringify(c)}`, () => { const r = run(c, tool); assert.strictEqual(decisionOf(r), 'ask'); assert.ok(reasonOf(r).includes(keyword), reasonOf(r)); }); };
+  // AC1: block comments and escaped quotes do not end or hide git's arguments
+  asks88(PS88, ['git checkout main a.js <# n #> -f'], LC88);
+  asks88(PS88, ['git clean src <# n #> -f', 'git clean src <# n\n#> -f', 'git clean src `"x" ; " -f', 'git clean src "a`" ; " -f'], UT88);
+  asks88(PS88, ['git reset HEAD~1 <# n #> --hard', 'git <# n #> reset --hard'], 'reset');
+  asks88('Bash', ['git clean src \\"x" ; " -f', 'git clean src "a\\" ; " -f'], UT88);
+  asks88('Bash', ["git checkout main a.js \\'x' ; ' -f"], LC88);
+  // AC5: escaped separators do not end the arguments
+  asks88('Bash', ['git clean src \\; -f', 'git clean src \\| -f', 'git clean src \\& -f'], UT88);
+  asks88('Bash', ['git checkout main a.js \\; -f'], LC88);
+  asks88('Bash', ['git push origin feature \\; --force'], FP88);
+  asks88(PS88, ['git clean src `; -f', 'git clean src `| -f'], UT88);
+  asks88(PS88, ['git push origin feature `; --force'], FP88);
+  for (const tool of ['Bash', PS88]) {
+    // AC6: push reads only its own arguments
+    table('allow', [
+      'git push origin x; tail -f log', 'git push origin feature && rm -f x', 'git push origin feature && echo --force', 'git push origin feature && git checkout main',
+      'git push origin feature | grep -f pats', 'git push origin feature # main', 'git push origin feature\ngit log main',
+    ], tool);
+    asks88(tool, ['git push origin feature --force', 'git push origin feature 2>x -f'], FP88);
+    asks88(tool, ['git push origin main 2>&1 | tail -3', 'git push origin feature:main'], 'main');
+  }
+  asks88('Bash', ['git push origin \\\n--force'], FP88);
+  asks88(PS88, ['git push origin `\n--force'], FP88);
+  // AC2 / AC3 / AC4 / AC6: every git word is read with its quotes and escapes removed (reset and push)
+  for (const tool of ['Bash', PS88]) {
+    asks88(tool, ['git reset --"hard"', "git reset HEAD~1 --'merge'", 'git re"set" --hard'], 'reset');
+    asks88(tool, ['git push --"force" origin feature', "git push origin feature -'f'", 'git p"ush" origin feature --force'], FP88);
+    asks88(tool, ['git "push" origin main', 'git push origin m"ain"'], 'main');
+  }
+  asks88('Bash', ['git reset "--"hard', "git reset $'--hard'", 'git reset --ha\\rd', 'git "re"set --hard', 'git re\\set --hard'], 'reset');
+  asks88('Bash', ['git push origin feature \\-\\-force'], FP88);
+  asks88(PS88, ['git reset --`hard', 'git re`set --hard'], 'reset');
+  asks88(PS88, ['git push origin feature --for`ce'], FP88);
+}
