@@ -18,3 +18,5 @@ log:
 - 2026-12-06 dev round 2 dispatched
 - 2026-12-06 dev round 2 done (deviation: restore cap counts paths, >12 words asks)
 - 2026-12-06 reviewer round 2 dispatched
+- 2026-12-06 reviewer round 2 76K changes-requested (1 critical); round 3 under blanket approval
+- 2026-12-06 dev round 3 dispatched

@@ -1,39 +1,57 @@
 # Review #76
 VERDICT: changes-requested
+Round 2 (commit 820c396 on top of round 1).
 ## Checks
-- `node --test hooks/guard.test.js` (HEAD suite, HEAD guard) → 656 pass, 0 fail
-- BASE `hooks/guard.test.js` with `GUARD_SCRIPT` set to the HEAD guard → 599 pass, 2 fail. Both failures are the intended S6 row (`#65 timing Bash|PowerShell git restore x repeated`), nothing else.
-- HEAD `hooks/guard.test.js` with `GUARD_SCRIPT` set to the BASE guard → 31 fail, all of them #76 rows (the AC1 quote-idiom row included). So the new rows fail without the fix.
-- `grep -c "sameAskT\|timedT" hooks/guard.test.js` → 0
-- Differential fuzz, BASE guard vs HEAD guard, both dialects, random git commands built from clean/checkout/restore/reset/push/branch words, options and separators:
-  - 500,000 inputs with ASCII separators only → 0 cases where BASE asked or denied and HEAD gave less.
-  - 200,000 inputs that also use Unicode whitespace → 992 such cases, all of them `git clean <unicode space>-f…` (see Findings).
-- Everyday git, HEAD vs BASE (both tools). These all get no decision, the same as BASE: `git checkout main`, `git checkout -b x [origin/x]`, `git checkout -`, `--track`, `--detach`, `--orphan`, `git restore --staged a` / `-S a` / `--staged -- a` / `--staged .`, `git clean -n` / `-nd` / `--dry-run` / `-n -e x`, `git reset HEAD~1` / `--soft` / `--mixed` / `src/a.js`, `git push --force-with-lease[=…] origin feature`, `git switch`, `git stash`. The only new ask among them is `git restore -SW a.js`, which is intended (it discards working-tree changes).
-- Timing, 500 KB hostile inputs, HEAD guard spawned like the tests, both tools, 24 shapes: clean `-e` chains, clean then 500 KB of spaces then `-f`, `checkout -q` / `- -` / `x y` repeated, `restore --staged -q` / `-s v` repeated, a 500 KB path word, the quote idiom (alone, in `bash -c`, combined with line continuations), `--force-with-lease)` / `"` repeated, `x."` repeated, `cmd /c` → slowest 443 ms (PowerShell, quote idiom inside `bash -c`). Nothing came near 2000 ms.
-- Windows PowerShell 5.1 `PSParser::Tokenize("git clean <U+00A0>-f")` → `[Command:git] [CommandArgument:clean] [CommandParameter:-f]`. The same holds for `clean<NBSP><NBSP>-f` and `clean <U+2003>-fdx`.
+- `node --test hooks/guard.test.js` (HEAD suite, HEAD guard) → 682 pass, 0 fail
+- BASE `hooks/guard.test.js` with `GUARD_SCRIPT` set to the HEAD guard → 599 pass, 2 fail. Both failures are the intended S6 row (`#65 timing Bash|PowerShell git restore x repeated`). Nothing else changed.
+- I probed BASE, round 1 (34fa4ac) and HEAD in-process, both tools:
+  - Round 1 Critical is fixed. `git clean <X>-f` and `git clean<X><X>-fdx` ask again for X = U+00A0, U+2003, U+3000, U+FEFF, U+2028 and U+0085, the same as BASE. Round 1 gave no decision. U+180E and U+200B get no decision on BASE and on HEAD; neither is JS `\s`, so this is parity.
+  - Round 1 Minor is fixed. `git restore --staged a.js --worktree`, `--staged a.js -W` and `a.js -S -W` ask. `--staged a.js` and `a.js --staged` get no decision.
+  - The new round-2 rows fail on the round-1 guard (round 1 gave no decision on all of them), so they test the fix.
+- Differential fuzz (random git commands built from clean/checkout/restore/reset/push/branch/switch/stash, options, ASCII and Unicode whitespace, newlines, line continuations, `bash -c '`, `cmd /c "`, the quote idiom, separators):
+  - Seeds 7 and 11, 200,000 inputs each: 0 cases where BASE asked or denied and HEAD gave less.
+  - Round 1 → HEAD: 623 ask→allow cases on seed 7. All of them are `restore` with a staged flag after a path and no worktree flag, which is the intended change. After filtering those out, seed 11 gave 0 cases. The generator never put a staged flag on a later line, so it missed the finding below. I found that by hand.
+- Timing, 500 KB inputs, HEAD guard spawned like the tests, both tools, 14 shapes aimed at the `/\s/` test and the restore reader:
+  - Shapes: NBSP/em-space runs after `clean` and `restore`, `git restore<NBSP>--staged<NBSP>x<NBSP>` repeated, `git restore --staged x` repeated with space and with newline, `restore` / `restore --staged` repeated with no `git`, `-s v` repeated, `checkout<EM>x` repeated, U+FEFF words, `clean -e<NBSP>x` repeated, `git restore --staged -- x` repeated.
+  - Slowest: 289 ms (`checkout<EM>x` repeated). Nothing came near 2000 ms.
 ## Spec
-- AC1 quote idiom `bash -c 'git -C "it'"'"'s dir" reset --hard'` asks → met (guard.js:184-198 `quoteIdiomView` and `gitAsk`; #76 block `table('ask', …)`; fails against BASE)
-- AC2 `--force)` / `--force"` ask with the same reason; `--force-with-lease)` / `"` get no decision; both tools → met (guard.js:201; #76 `sameAsk`/`table` rows)
-- AC3 `clean --force`, `-d --force`, `-d -f` ask with the same reason; `-f`/`-fd`/`-fdx` still ask; `-n` gets no decision → met (guard.js:26, 45-59; #76 rows)
-- AC4 `cmd /c "git checkout ."` / `"git restore -- ."` ask → met (guard.js:29; #76 rows)
-- AC5 `checkout -- p` / `HEAD -- p` ask with "local changes"; `main` / `-b x` / `x` get no decision → met (guard.js:30, 60-71; `askLocal` rows)
-- AC6 the four restore forms ask; `--staged p` / `-S p` get no decision → met (guard.js:31, 72-91; `askLocal` rows)
-- AC7 timing rows → met (guard.test.js #65 Task 8 unit `git restore --staged x `; #76 `timedRun` rows); I also timed them myself, see Checks
-- AC8 soft/mixed reset gets no decision, `--hard HEAD~1` asks → met (#76 tail tables; no guard change)
-- AC9 the old suite passes except the S6 row → met (599/2, see Checks)
-- AC10 helpers folded → met (0 hits; `sameAsk` and `timedRun` take the tool and the reason)
-- S8 "no current ask or deny becomes anything else" → wrong. `git clean` with a Unicode space before the force flag asked at BASE and gets no decision at HEAD (see Findings).
-- Issue item 4 (decision on `git reset HEAD~1`) → recorded in plan.md (Assumptions and Answers Q3). Writing it into the issue itself is the SM's step.
-- Scope creep: none found. The shared `timedRun` timeout went from 10000 to 20000 ms; implement.md records this and it is harmless.
+- AC1 quote idiom → met (unchanged since round 1; row passes)
+- AC2 `--force)` / `--force"` → met
+- AC3 `git clean` force forms → met. Unicode-space forms ask again (round-2 rows in the #76 block).
+- AC4 `cmd /c "git checkout ."` / `"git restore -- ."` → met
+- AC5 `checkout -- p` asks → met
+- AC6 `git restore p` asks → partly wrong in round 2. The listed one-line forms ask, but `git restore p` followed by a newline and a word like `-S` gets no decision (see Findings).
+- AC7 timing → met as amended. `git restore --staged x ` repeated now asks within 2000 ms instead of getting no decision.
+  - Deviation verdict: acceptable as a usability cost. It fails closed, it only adds asks, and it asks rather than denies.
+  - It affects only `git restore --staged` with 11 or more paths. The reader asks once it has read 12 words, counting `--staged`, so the cap is reached at 12 words, not "more than 12".
+  - `git restore --staged -- <paths>` and `git restore --staged .` still get no decision at any length.
+  - Not counting path words would make the scan quadratic. That is plausible from the code: each `restore` keyword would read to the end of the text.
+  - The cost is a little wider than implement.md says. Words on later lines count too, so `git restore --staged x` followed by a newline and a long `git commit -m "…"` asks.
+  - The SM should amend plan.md AC7/S6 ("no decision" → "ask") so the plan matches the code.
+- AC8 reset → met
+- AC9 old suite → met (599/2, the S6 row only)
+- AC10 helpers folded → met
+- S8 "no current ask or deny becomes anything else" → met against BASE (fuzz above, the Unicode probes).
+- Scope creep: none.
 ## Findings
-- [Critical] hooks/guard.js:36-43 (`nextWord`), used by `cleanForces` at guard.js:45. The old clean rule `clean\s+-[a-zA-Z]*f` used the regex class `\s`. The new reader skips and splits words only on `isSpace` (ASCII whitespace). A non-ASCII space after `clean` (NBSP, U+2003 em space, U+3000 ideographic space, U+FEFF and others) therefore turns BASE's ask into no decision. Examples: `git clean <U+00A0>-f`, `git clean<U+00A0><U+00A0>-f`, `git clean <U+2003>-fdx` (Bash and PowerShell). Windows PowerShell tokenizes these as `git clean -f`, so on the PowerShell tool an untracked-file wipe now runs without asking. This breaks S8 and the "no ask may turn into an allow" rule. → In `nextWord`, test for whitespace with the same class the old regex used (for example `const isWs = (c) => /\s/.test(c)` for both the skip loop and the word-end loop). Keep `isSpace` unchanged for `gitWordEnd`. Add a #76 row on both tools: `sameAsk('git clean  -f', 'git clean -f', tool)` and `sameAsk('git clean  -fdx', 'git clean -f', tool)`. (confidence 95)
+- [Critical] hooks/guard.js:73-92 `restoreDiscards`. Round 2 keeps reading past path words. `nextWord` treats a newline as whitespace and `#` as an ordinary word, so the reader also reads words from the next command or from a comment. A later short option containing `S` then sets `staged` and turns the restore ask into no decision. I checked these against round 1 (ask) and HEAD (no decision):
+  - `git restore src/a.js` + newline + `git log -S foo --oneline` (Bash)
+  - `git restore src/a.js` + newline + `ls -S` (Bash)
+  - `git restore src/a.js` + newline + `sort -S 1M x` (Bash)
+  - `git restore src/a.js # see -S` (Bash)
+  - `git restore src/a.js` + newline + `Select-String -Path x -Pattern y -SimpleMatch` (PowerShell)
+  In every case the working-tree discard now runs without asking. Capitalised PowerShell parameters (`-SimpleMatch`, `-Skip`, `-Stream`, …) make this easy to hit in multi-line PowerShell. This is an ask→allow change against round 1 inside the new AC6 rule.
+  Fix: once a path word has been read, later words may only set `worktree`, never `staged`. Words read after the restore command's own words can then only add asks, and the change fails closed. Update the round-2 allow row `git restore a.js --staged` to ask, or drop it; no criterion needs it.
+  Optional: also end the restore arguments at a newline, to cut the false asks from later lines. Line continuations are still covered by the joined view.
+  Add rows on both tools: `git restore src/a.js` + `\n` + `git log -S foo` asks with "local changes"; `git restore src/a.js # -S` asks. (confidence 90)
 ## Minor
-- hooks/guard.js:80-81 `restoreDiscards` decides at the first path word. Options after the path are never read, so `git restore --staged a.js --worktree` and `git restore --staged a.js -W` get no decision, even though git accepts options after paths and these discard working-tree changes. Not a regression (BASE also gave no decision), and no criterion covers it.
-- hooks/guard.js:29 and :201. The new `"` end class also fires on quoted mentions that are not text commands. `git log --grep "git checkout ."`, `git log --grep "git clean --force"` and `git push origin feature && gh pr create --body "see -f"` gave no decision at BASE and now ask. This is consistent with existing asks such as `git log --grep "git clean -f"` and only adds asks, so it is acceptable.
+- hooks/guard.js:85. `if (w[0] !== '-') { paths = true; continue; }    if (w === '--staged') staged = true;` puts two statements on one line, and the `else if` chain continues on the next line. It works because of the `continue`, but it reads like an edit slip. Split the line.
+- hooks/guard.test.js:624. The Unicode rows use the literal invisible characters, not `\u` escapes as implement.md says. They can't be seen in review, and an editor or formatter that normalizes NBSP or strips U+FEFF would quietly turn them into plain-space rows. Use `' '`, `' '`, `'　'`, `'﻿'`.
+- hooks/guard.js:90 `restoreDiscards`. In an attached source value such as `-sStaging`, the short group is read as letters, so a capital `S` in the value sets `staged`. `git restore -sStaging a.js` gets no decision, while `-sHEAD a.js` asks. This was the same in round 1, and BASE had no rule here. Stop reading the letter group at `s`, because the rest is its value.
 ## Knowledge candidates
-- Guard whitespace parity: a hand-written word reader that replaces a guard regex must treat as whitespace everything the regex's `\s` did. PowerShell's tokenizer treats Unicode spaces (NBSP, em space) as separators, so a narrower class lets a command through. (seen: guard.js `nextWord` vs the old `clean\s+` rule; PSParser check in this review)
-- Git view: one of the texts the git scan reads in turn (original, then joined, then quote-idiom). A later view is scanned only when the earlier ones gave no reason, so it can only add an ask. (seen: guard.js `gitAsk`)
-- Argument check: a rule keyword (`clean`, `checkout`, `restore`) is matched at a word position, then a bounded reader of up to `MAX_GIT_OPTIONS` words decides. Hitting the cap fails closed. (seen: guard.js `gitRules` 4th element)
+- Guard reader scope: an argument reader in gitRules that reads past the first operand also reads words of later commands (newline and `#` are not separators in `nextWord`). Flags read from those words may only add asks, never remove one. (seen: guard.js `restoreDiscards`, this review)
+- Word cap semantics: the argument readers ask once they have read `MAX_GIT_OPTIONS` (12) words, even if the text ends right there. So 12 words fail closed, not 13. (seen: guard.js `cleanForces`/`checkoutDiscards`/`restoreDiscards`)
 ## Out of scope
-- hooks/guard.js:100 / :271 (`gitWordEnd`, `walk`). The walk splits words on ASCII whitespace only, so `git -C x<U+00A0>reset --hard` and `git --no-pager<U+00A0>reset --hard` get no decision at BASE and at HEAD. This gap existed before the change; it is a candidate for a new issue.
-- `git checkout -f` / `--force`, `git switch --discard-changes` / `-f`, `git stash drop` / `clear` get no decision (already listed in plan.md Findings).
+- hooks/guard.js:891-892 stdin reader. `raw += d` decodes each stdin chunk on its own, so a multi-byte character split across a chunk boundary turns into U+FFFD. A spawned `git clean <NBSP x 100000>-f` gets no decision on both BASE and HEAD, while the same text in-process asks. Only very large inputs (over about 64 KB) with a non-ASCII separator at a chunk boundary are affected. Fix with `process.stdin.setEncoding('utf8')`; this is a candidate for a new issue.
+- `git restore --pathspec-from-file=list.txt` (discards working-tree changes) gets no decision on BASE, round 1 and HEAD.
+- Carried over from round 1: `gitWordEnd`/`walk` split only on ASCII whitespace (`git -C x<NBSP>reset --hard`), and `git checkout -f`, `git switch --discard-changes`, `git stash drop/clear` get no decision.
