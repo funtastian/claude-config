@@ -129,14 +129,12 @@ function ddWritesDevice(text) {
   for (let i = 0; i < n; i++) {
     const c = text[i];
     if (c === '\n' || c === '\r' || c === '\u2028' || c === '\u2029') { armed = false; continue; }
-    if (!armed) {
-      if ((c === 'd' || c === 'D') && (text[i + 1] === 'd' || text[i + 1] === 'D') && i + 2 < n && /\s/.test(text[i + 2]) &&
-        (i === 0 || !/[A-Za-z0-9_]/.test(text[i - 1]))) {
-        armed = true;
-        i += 2;
-        while (i + 1 < n && /\s/.test(text[i + 1])) i++;
-      }
-    } else if ((c === 'o' || c === 'O') && text.substr(i, 8).toLowerCase() === 'of=/dev/') return true;
+    if ((c === 'd' || c === 'D') && (text[i + 1] === 'd' || text[i + 1] === 'D') && i + 2 < n && /\s/.test(text[i + 2]) &&
+      (i === 0 || !/[A-Za-z0-9_]/.test(text[i - 1]))) {
+      armed = true;
+      i += 2;
+      while (i + 1 < n && /\s/.test(text[i + 1])) i++;
+    } else if (armed && (c === 'o' || c === 'O') && text.substr(i, 8).toLowerCase() === 'of=/dev/') return true;
   }
   return false;
 }
@@ -265,6 +263,7 @@ const GIT_OPT_FLAG = /^(-p|--no-pager|--paginate|--no-replace-objects|--bare|--n
 function deleteDeny(text, ps) {
   const runs = { rm: null, rd: null, ri: null, rdx: null, find: null };
   let stageTarget = false; // a word of the current pipeline stage is a target
+  let pipeOpen = false; // a single | was seen and no word since: a Bash newline or a PowerShell & call operator continues the pipeline
   let pipeTarget = false; // an earlier stage of the current pipeline had a target
   const onWord = (w, bare) => {
     const kind = deleteKind(w);
@@ -315,6 +314,7 @@ function deleteDeny(text, ps) {
         else cmdPos = false;
       }
       ws = -1;
+      pipeOpen = false;
       if (k) return DELETE_KINDS[k];
     }
     if (!clean || i >= n) continue;
@@ -325,8 +325,8 @@ function deleteDeny(text, ps) {
       (c === '&' && !'<>'.includes(text[i - 1] ?? 'x') && !'<>'.includes(text[i + 1] ?? 'x'));
     if (sep) {
       // A single | (not ||, not >|) ends a pipeline stage and hands its target on; |& is the same pipe. Any other separator ends the pipeline.
-      if (c === '|' && text[i + 1] !== '|' && text[i - 1] !== '|') { pipeTarget = pipeTarget || stageTarget; stageTarget = false; }
-      else if (!(c === '&' && text[i - 1] === '|' && text[i - 2] !== '|' && text[i - 2] !== '>')) { pipeTarget = false; stageTarget = false; }
+      if (c === '|' && text[i + 1] !== '|' && text[i - 1] !== '|') { pipeTarget = pipeTarget || stageTarget; stageTarget = false; pipeOpen = true; }
+      else if (!(c === '&' && text[i - 1] === '|' && text[i - 2] !== '|' && text[i - 2] !== '>') && !(pipeOpen && ((c === '\n' && !ps) || (c === '&' && ps)))) { pipeTarget = false; stageTarget = false; }
       if (runs.find && runs.find.bare) runs.find = null;
       cmdPos = true; gitOpts = false; optValue = false; valueEnd = -1;
       if (runs.rm && runs.rm.bare) runs.rm = null;

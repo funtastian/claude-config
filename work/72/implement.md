@@ -11,10 +11,16 @@ All rows red first (41 failing), then green after the guard.js change (done as o
 - dd equivalence rows (newline, uppercase, `add of=`).
 
 ## Verification
-node --test hooks/guard.test.js → 520 passed, 0 failed (446 before)
+node --test hooks/ → 552 tests, 551 pass, 0 fail, 1 skipped (the skip predates this change)
 
 ## Deviations
 none (all 10 tasks followed; task 10 comments updated in the header and the delete-scan block).
+
+## Review round 2
+- Important: pipe followed by a Bash newline lost the carry -> fixed: a `pipeOpen` flag (set at a single pipe, cleared at the next word) keeps the carry over a Bash newline. Rows: `echo / |` + newline + `xargs rm -rf`, the find ~ -print0 form, `|\r\n`, `|&` + newline deny; `echo build |` + newline allow.
+- Minor dd arming -> fixed: the arming check runs on every character, so the second-dd-then-newline forms deny again (two rows).
+- Minor PowerShell `| &` -> fixed: with pipeOpen set, `&` in PowerShell is the call operator and keeps the carry. Rows: `Get-Item C:\ | & Remove-Item -Recurse -Force` deny, `.\build` allow.
+- Over-blocking Minor and loop-body Minor -> left as is, per SM (new issue).
 
 ## Knowledge candidates
 - Target set, Remove-Item aliases, Accepted S5 deviations, Pipeline carry, Find run: as listed in plan.md/design.md (seen: hooks/guard.js delete scan, #72)

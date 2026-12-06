@@ -504,6 +504,11 @@ table('allow', ['Remove-Item -Recurse -Force C:\\build\\*', 'Start-Process cmd -
 table('deny', ['ri -Recurse -Force C:\\', 'del -Recurse -Force C:\\', 'erase -Recurse -Force ~', 'del -r -fo *', 'ri -Recurse -Force $HOME'], 'PowerShell');
 table('deny', ['pwsh -c "del -Recurse -Force C:\\"']);
 table('allow', ['del .\\file.txt', 'ri -Recurse -Force .\\build', 'erase -Recurse -Force .\\tmp'], 'PowerShell');
+// Review round 2: pipe at the end of a Bash line, PowerShell `| &`, dd re-arming
+table('deny', ['echo / |\nxargs rm -rf', 'find ~ -print0 |\n  xargs -0 rm -rf', 'echo / |\r\nxargs rm -rf', 'echo / |&\nxargs rm -rf', 'dd x dd\nof=/dev/sda', 'dd dd \nof=/dev/']);
+table('allow', ['echo build |\nxargs rm -rf', 'echo / |\nls\nrm -rf build', 'echo / \nxargs rm -rf']);
+table('deny', ['Get-Item C:\\ | & Remove-Item -Recurse -Force'], 'PowerShell');
+table('allow', ['Get-Item .\\build | & Remove-Item -Recurse -Force'], 'PowerShell');
 // AC9: timing (500 KB one-line hostile shapes)
 scanTimed('dd x repeated', 'dd x '.repeat(KB500 / 5), 'allow');
 scanTimed('dd x repeated, ending in a device write', 'dd x '.repeat(KB500 / 5) + 'dd if=/dev/zero of=/dev/sda', 'deny');
