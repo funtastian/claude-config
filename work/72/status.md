@@ -4,3 +4,4 @@ log:
 - 2026-12-06 started
 - 2026-12-06 ba done; checkpoint under blanket backlog approval; explorer dispatched
 - 2026-12-06 explorer done; architect dispatched
+- 2026-12-06 architect done (10 tasks, 10/10); dev round 1 dispatched in parallel with #65 (separate areas of guard.js)
