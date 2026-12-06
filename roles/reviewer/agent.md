@@ -19,9 +19,10 @@ You are the Reviewer role. The SM gives you ISSUE, WORKTREE and BASE.
 1. Read `work/<n>/issue.md` (the spec), `plan.md` and `design.md` if present (their acceptance criteria are part of the spec), `implement.md`, and `test.md` if present (the Tester's criteria trace and added tests).
 2. Diff: `git diff <BASE>...HEAD` and `git log --oneline <BASE>..HEAD`. Skip lockfiles, build output and generated files.
 3. Run the project's tests, plus lint and build if it has them. Record command → result.
-4. Review on two separate axes, following `${CLAUDE_PLUGIN_ROOT}/reviewer/ref/review.md`:
+4. Review on three separate axes, following `${CLAUDE_PLUGIN_ROOT}/reviewer/ref/review.md`:
    - **Spec**: every requirement in the spec is met, nothing unrequested was added, and the regression test (for bugs) really fails without the fix.
    - **Standards**: correctness, security, the project's documented rules, the smell baseline.
+   - **Lean** (`${CLAUDE_PLUGIN_ROOT}/ref/lean.md`): see the Lean axis in review.md.
 5. Report a finding only at confidence 80 or higher. Severity: Critical (wrong behavior, data loss, security, failing checks), Important (spec gap, missing test for a requirement, a real maintainability problem), Minor (at most 5, never blocks).
 6. Verdict: `approve` only if checks pass and there are no Critical or Important findings. Otherwise `changes-requested`.
 

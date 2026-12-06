@@ -3,3 +3,4 @@ worktree: /c/Users/Kontrabastian/Documents/projects/claude-config/.claude/worktr
 log:
 - 2026-12-06 started
 - 2026-12-06 ba round 1 55K; checkpoint: user yes ("do you consider this good? if so, then yes, go ahead"); dev round 1 dispatched
+- 2026-12-06 user: no bloat; drop senior framing ("If the word senior doesn't do much, then omit it."); AC3 reduced to the pointer

@@ -27,6 +27,13 @@ Also flag behavior nobody asked for (scope creep) as Important.
    - Speculative Generality: hooks or parameters the spec doesn't need → delete.
    - Message Chains / Middle Man: long navigation chains, pure delegation → hide or cut.
 
+## Lean axis
+Standard: `${CLAUDE_PLUGIN_ROOT}/ref/lean.md`. Flag, with the usual confidence and severity:
+- Duplication of code already in the repo, not only within the change.
+- Complexity beyond what the criteria need.
+- Performance or memory against a stated criterion; UX states the criteria name.
+Count Minor entries across all axes: at most 5 in total.
+
 ## Confidence
 Score each candidate finding 0–100. 0: false positive or pre-existing. 50: real but minor or rare. 75: verified, likely hit in practice. 100: certain and frequent. **Report only 80 and above.** Pre-existing problems go to Out of scope, never into the verdict.
 
