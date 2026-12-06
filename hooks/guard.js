@@ -56,12 +56,9 @@ function gitWordEnd(s, i, ps) {
       const e = s.indexOf("'", i + 1);
       if (e < 0) return -1;
       i = e + 1;
-    } else if (c === '$' && s[i + 1] === '(') {
-      const e = s.indexOf(')', i + 2);
-      if (e < 0) return -1;
-      i = e + 1;
-    } else if (c === '(' && ps) {
-      // PowerShell grouping ( ... ): opaque up to the matching ")", nesting counted in this one pass; quoted text is skipped.
+    } else if ((c === '$' && s[i + 1] === '(') || (c === '(' && ps)) {
+      // $( ... ) in both dialects, ( ... ) grouping in PowerShell: opaque up to the matching ")", nesting counted in this one pass; quoted text is skipped.
+      if (c === '$') i++;
       let depth = 0;
       for (;;) {
         if (i >= n) return -1;
@@ -84,7 +81,7 @@ function gitWordEnd(s, i, ps) {
       i++;
       while (i < n) {
         const d = s[i];
-        if (isSpace(d) || d === '"' || d === "'" || d === '\\' || d === '`' || (d === '$' && s[i + 1] === '(')) break;
+        if (isSpace(d) || d === '"' || d === "'" || d === '\\' || d === '`' || (d === '(' && ps) || (d === '$' && s[i + 1] === '(')) break;
         i++;
       }
     }

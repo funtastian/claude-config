@@ -26,7 +26,12 @@ none (plugin version not bumped, per ANSWERS)
 - [Minor] stale "is not seen" sentence → removed.
 
 ## Review round 5
-- [Important] PowerShell `( ... )` grouping read as an option value, hiding the subcommand → fixed. In `gitWordEnd`, when `ps` is set, `(` starts an opaque group read to the matching `)` in the same single pass (depth counted, quoted text skipped); no matching `)` returns -1 so the scan asks "too complex". A `(` also ends a plain run in PowerShell. Tests (PowerShell): ask for `git -C (git rev-parse --show-toplevel) push --force ...`, `git -C (Join-Path $HOME repo) reset --hard`, nested `((Get-Location).Path)`, and an unclosed group; allow for `git -C (Get-Location) status` and the nested form. Red before the fix for the first three, green now.
+- [Important] PowerShell `( ... )` grouping read as an option value, hiding the subcommand → fixed. In `gitWordEnd`, when `ps` is set, `(` starts an opaque group read to the matching `)` in the same single pass (depth counted, quoted text skipped); no matching `)` returns -1 so the scan asks "too complex". A `(` also ends a plain run in PowerShell. Tests (PowerShell): ask for `git -C (git rev-parse --show-toplevel) push --force ...`, `git -C (Join-Path $HOME repo) reset --hard`, nested `((Get-Location).Path)`, and an unclosed group; allow for `git -C (Get-Location) status` and the nested form. Red before the fix for the first two (the nested `((Get-Location).Path)` row already asked on the round 4 guard), green now.
 - [Minor] guard.js:16 comment → fixed: it now says the word scan is linear and budgeted, the push rules are not.
 - Other Minors left for a new issue, per ANSWERS.
 Verification: node --test hooks/ → 296 pass, 0 fail, 1 skipped (pre-existing).
+
+## Review round 6
+- [Important] `$(` ended at the first `)`, and a mid-word `(` did not end a PowerShell plain run -> fixed. In `gitWordEnd` the `$(` branch (both dialects) and the PowerShell `(` branch now share one depth-counting scan (starts at the `(`, quoted text skipped, unmatched -> -1, so the guard asks "too complex"). In PowerShell `(` now breaks the plain run. Still one linear pass; timing rows green. Tests: PowerShell ask `git -C $(Join-Path (Get-Location) repo) reset --hard` and `git -C a(b c) reset --hard`, Bash ask `git -C $(cd $(dirname $0) && pwd) reset --hard` (all three red before, green now); PowerShell allow `git -C $(Join-Path (Get-Location) repo) status` (already allow, guards against over-asking).
+- [Minor] implement.md "first three" -> fixed (now "first two").
+Verification: node --test hooks/ -> 300 pass, 0 fail, 1 skipped (pre-existing).

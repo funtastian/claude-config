@@ -310,3 +310,11 @@ table('ask', [
   'git -C (Join-Path $HOME repo reset --hard',
 ], 'PowerShell');
 table('allow', ['git -C (Get-Location) status', 'git -C ((Get-Location).Path) status'], 'PowerShell');
+
+// ---- nested groups inside $( ) and a "(" in the middle of a PowerShell word
+table('ask', [
+  'git -C $(Join-Path (Get-Location) repo) reset --hard',
+  'git -C a(b c) reset --hard',
+], 'PowerShell');
+table('ask', ['git -C $(cd $(dirname $0) && pwd) reset --hard']);
+table('allow', ['git -C $(Join-Path (Get-Location) repo) status'], 'PowerShell');
