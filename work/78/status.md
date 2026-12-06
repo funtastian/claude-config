@@ -8,3 +8,5 @@ log:
 - 2026-12-06 architect dispatched
 - 2026-12-06 architect done 9 tasks 10/10; rebased onto main (#73)
 - 2026-12-06 dev round 1 dispatched
+- 2026-12-06 dev round 1 done
+- 2026-12-06 tester dispatched
