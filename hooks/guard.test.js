@@ -301,3 +301,12 @@ for (const n of [40, 400, 4000]) {
 timedRun('140 KB of "git -a "', 'git -a '.repeat(20000), 'ask');
 timedRun('five lines of a`\ words then reset --hard', ('git -C ' + 'a`\\'.repeat(30) + ' status\n').repeat(5) + 'git reset --hard', 'ask');
 timedRun('500 KB of backticks then reset --hard', 'git -C ' + '`'.repeat(KB500 / 2) + ' reset --hard', 'ask');
+
+// ---- PowerShell ( ... ) grouping is one opaque word
+table('ask', [
+  'git -C (git rev-parse --show-toplevel) push --force origin feature',
+  'git -C (Join-Path $HOME repo) reset --hard',
+  'git -C ((Get-Location).Path) reset --hard',
+  'git -C (Join-Path $HOME repo reset --hard',
+], 'PowerShell');
+table('allow', ['git -C (Get-Location) status', 'git -C ((Get-Location).Path) status'], 'PowerShell');

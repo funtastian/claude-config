@@ -13,7 +13,8 @@ const R = (s) => new RegExp(s, 'i'); // PowerShell -match is case-insensitive
 // ---- git global options ------------------------------------------------------------------------------------------
 // `git -C <dir> -c k=v --git-dir=.. --no-pager ... <subcommand>`: one linear left-to-right scan walks the words after `git`, skips
 // options and their values and tests the risky-subcommand rules at every word where the subcommand could start (an option value
-// may also be read as the subcommand: fail closed). No regex backtracking is involved. Quotes, backslash, backtick and $( ) are
+// may also be read as the subcommand: fail closed). The word scan is linear and charged to a budget; the push rules are not linear
+// (their `.*` runs to the end of the line at every candidate word and is not charged). Quotes, backslash, backtick, $( ) and PowerShell ( ) are
 // read as opaque parts of a word; anything that cannot be parsed, more than 12 options, or a runaway amount of scanning means
 // "too complex to check" and asks.
 const GIT_TOO_COMPLEX = 'git command too complex to check (too many global options or an unparseable option value)';
@@ -59,6 +60,21 @@ function gitWordEnd(s, i, ps) {
       const e = s.indexOf(')', i + 2);
       if (e < 0) return -1;
       i = e + 1;
+    } else if (c === '(' && ps) {
+      // PowerShell grouping ( ... ): opaque up to the matching ")", nesting counted in this one pass; quoted text is skipped.
+      let depth = 0;
+      for (;;) {
+        if (i >= n) return -1;
+        const d = s[i];
+        if (d === '"' || d === "'") {
+          const e = s.indexOf(d, i + 1);
+          if (e < 0) return -1;
+          i = e + 1; continue;
+        }
+        i++;
+        if (d === '(') depth++;
+        else if (d === ')' && --depth === 0) break;
+      }
     } else if (c === '`' && !ps) {
       const e = s.indexOf('`', i + 1);
       i = e < 0 ? i + 1 : e + 1; // unpaired backtick: plain character
