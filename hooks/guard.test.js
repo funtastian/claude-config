@@ -903,6 +903,8 @@ scanTimed('grep -e with a long space run', "grep -rl -e" + ' '.repeat(KB500) + "
     timedRun('84 switch "x" repeated + "-f"', rep84('git switch "x" ') + '"-f"', 'ask', tool, LC84);
   }
 
+}
+
 // ==== #82: children globs, $env:SystemDrive, for-loops, cmd del /s ====
 {
   const RF = 'Remove-Item -Recurse -Force ';
