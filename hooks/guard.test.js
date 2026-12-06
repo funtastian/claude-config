@@ -680,3 +680,23 @@ table('deny', ['Get-Item C:\\ |' + NL + 'Remove-Item -Recurse -Force', 'Remove-I
   'Get-Item C:\\' + NL + '| Remove-Item -Recurse -Force', 'Remove-Item -Force x,' + NL + 'C:\\ -Recurse'], 'PowerShell');
 // AC9: known limit (#75): pipe carry ends at the ; inside a loop body
 table('allow', ['find / -print | while read f; do rm -rf "$f"; done']);
+// Round 2: find's , operator and ( ) groups drop the filter exemption
+table('deny', ['find . -name x , -delete', 'find . -name x , -exec rm -rf {} +', 'find . -name x , -print | xargs rm -rf',
+  "find . '(' -true -o -name x ')' -delete", 'find . "(" -type f -o -name x ")" -delete',
+  "find . '(' -type d -o -name x ')' -exec rm -rf {} +", "find . '(' -type f -o -name x ')' -print | xargs rm -rf"]);
+// Round 2: the filtered . only counts for the stage right before the delete
+table('deny', ['Get-ChildItem . -Recurse -Include *.tmp | Select-Object -ExpandProperty Directory | Remove-Item -Recurse -Force',
+  'Get-ChildItem . -Recurse -Include *.tmp | % Directory | Remove-Item -Recurse -Force'], 'PowerShell');
+table('deny', ["find . -name '*.tmp' | xargs dirname | xargs rm -rf"]);
+// Round 2: match-everything patterns are not filters
+table('deny', ["find . -regex '.+' -delete", "find . -name '[a-z]*' -delete", "find . -name '' -delete", "grep -rl -e foo -e '' . | xargs rm -rf"]);
+// Round 2: bash ${...} with : stays unclean; PowerShell ${env:...} is clean
+table('deny', ['ls / && rm -rf ${PWD:0:1}']);
+table('allow', ['Set-Location ${env:HOME}; Remove-Item -Recurse -Force .\\obj'], 'PowerShell');
+// Round 2: more filter branches
+table('allow', ['find . -iname x -or -name y -delete']);
+table('allow', ['grep -r --files-with-matches foo . | xargs rm -rf']);
+table('allow', ['Get-ChildItem . -Recurse -Include:*.tmp | Remove-Item -Recurse -Force', 'Get-ChildItem . -Recurse -Filter *.tmp | Remove-Item -Recurse -Force',
+  'Get-ChildItem . -Recurse -Filter:*.tmp | Remove-Item -Recurse -Force'], 'PowerShell');
+table('deny', ['find . -not -name x -delete', 'find . -name x -or -delete', 'find . -iname x -o -delete'], );
+table('deny', ['Get-ChildItem . -Recurse -Inc *.tmp | Remove-Item -Recurse -Force'], 'PowerShell');

@@ -19,6 +19,14 @@ node --test hooks/guard.test.js → 576 tests, 576 pass, 0 fail (red before the 
 - The stage command word is passed to markStageWord when it is not a recognised filtering command (fail closed); design said it is never passed.
 - Tasks 1-9 landed in one commit rather than one per task.
 
+## Review round 2
+- Important 1 (find `,` and `( )`) -> fixed: any `,`, `(`, `)` while a find run or stage is open sets negated and drops the filter; deny rows added
+- Important 2 (transform stage between filtered `.` and delete) -> fixed: pendingDot, a stage without a delete word turns it into a pipe target; deny rows added
+- Minor isFilterPattern (`.+`, `[a-z]*`, empty) -> fixed; also `grep -e ''` (matches all) and a find pattern option followed by an option (empty quoted pattern is no word) fail closed
+- Minor bash `${x:0:1}` -> fixed: `:` allowed in `${...}` only for PowerShell
+- Minor missing branch rows (-not, -or, --files-with-matches, -Include:value, -Filter, -Inc) -> added
+- Verification round 2: node --test hooks/ -> 692 tests, 691 pass, 0 fail, 1 skipped (pre-existing)
+
 ## Knowledge candidates
 - relaxed clean check: `isCleanText(text, ps, true)`, the delete scan's own clean test; default false keeps the strict check for other callers (seen: hooks/guard.js)
 
