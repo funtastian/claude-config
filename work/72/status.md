@@ -7,3 +7,5 @@ log:
 - 2026-12-06 architect done (10 tasks, 10/10); dev round 1 dispatched in parallel with #65 (separate areas of guard.js)
 - 2026-12-06 dev round 1; tester dispatched (dev HEAD 3328169)
 - 2026-12-06 tester pass 10/10; reviewer dispatched
+- 2026-12-06 reviewer round 1 97K changes-requested (1 important)
+- 2026-12-06 dev round 2 dispatched
