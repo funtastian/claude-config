@@ -14,3 +14,5 @@ log:
 - 2026-12-06 reviewer round 1 dispatched
 - 2026-12-06 reviewer round 1 63K changes-requested (1 important: false asks on everyday checkout)
 - 2026-12-06 dev round 2 dispatched
+- 2026-12-06 dev round 2 done
+- 2026-12-06 reviewer round 2 dispatched
