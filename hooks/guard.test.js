@@ -729,3 +729,68 @@ table('deny', ["grep -rl 'x*' . | xargs rm -rf", "grep -rlE 'foo|' . | xargs rm 
   'grep -rl --files-without-match foo . | xargs rm -rf']);
 table('allow', ["grep -rl 'foo.*bar' . | xargs rm -rf", 'grep -L foo -l -r bar . | xargs rm -rf', "find . -regex '.*[.]tmp' -delete"]);
 table('deny', ["find . -regex 'x|' -delete"]);
+
+// ==== #78: git rules: Unicode spaces, checkout -f, switch --discard-changes, stash drop/clear, clean after a path, restore gaps ====
+{
+  const PS78 = 'PowerShell';
+  const rep78 = (s) => s.repeat(Math.ceil(KB500 / s.length));
+  const LC = 'local changes';
+  const NBSP = '\u00A0';
+  const run78 = (name, fn) => test(`#78 ${name}`, fn);
+  for (const tool of ['Bash', PS78]) {
+    // Task 1: stdin keeps multi-byte characters whole across chunk boundaries (AC8)
+    sameAsk('git clean' + NBSP.repeat(100000) + '-f', 'git clean -f', tool);
+    sameAsk(' git clean' + NBSP.repeat(100000) + '-f', 'git clean -f', tool);
+    timedRun('78 git clean + 3-byte spaces + -f', 'git clean' + '\u3000'.repeat(Math.ceil(KB500 / 3)) + '-f', 'ask', tool, 'untracked');
+    // Task 2: Unicode spaces separate words in the git walk (AC1, AC9)
+    for (const S of ['\u00A0', '\u2003', '\u3000', '\uFEFF']) {
+      sameAsk('git -C x' + S + 'reset --hard', 'git reset --hard', tool);
+      sameAsk('git --no-pager' + S + 'reset --hard', 'git reset --hard', tool);
+    }
+    table('allow', ['git -C x status', 'git -C x' + NBSP + 'status'], tool);
+    timedRun('78 -C x repeated + reset --hard', rep78('git -C x ') + 'reset --hard', 'ask', tool, 'reset --hard');
+    timedRun('78 ideographic-space git -C x status repeated', rep78('git\u3000-C\u3000x\u3000status\u3000'), 'allow', tool);
+    // Task 3: checkout -f (AC2, AC1, AC9)
+    for (const c of ['git checkout -f', 'git checkout -f main', 'git checkout --force main', 'git checkout main -f', 'git -C x checkout -f main', 'git checkout' + NBSP + '-f main']) {
+      test(`#78 ${tool} ask: ${JSON.stringify(c)}`, () => { const r = run(c, tool); assert.strictEqual(decisionOf(r), 'ask'); assert.ok(reasonOf(r).includes(LC), reasonOf(r)); });
+    }
+    sameAsk('git checkout -f main', 'git checkout -f main', tool);
+    table('allow', ['git checkout main', 'git checkout -b fix-login'], tool);
+    timedRun('78 checkout -q x repeated', rep78('git checkout -q x '), 'allow', tool);
+    // Task 4: switch (AC3, AC9)
+    for (const c of ['git switch --discard-changes main', 'git switch -f main', 'git switch --force main', 'git switch main --discard-changes']) {
+      test(`#78 ${tool} ask: ${JSON.stringify(c)}`, () => { const r = run(c, tool); assert.strictEqual(decisionOf(r), 'ask'); assert.ok(reasonOf(r).includes(LC), reasonOf(r)); });
+    }
+    table('allow', ['git switch main', 'git switch -c feature'], tool);
+    timedRun('78 switch x repeated', rep78('git switch x '), 'allow', tool);
+    // Task 5: stash drop / clear (AC4, AC1, AC9)
+    for (const c of ['git stash drop', 'git stash drop 1', 'git stash clear', 'git -C x stash drop', 'git stash' + NBSP + 'drop']) {
+      test(`#78 ${tool} ask: ${JSON.stringify(c)}`, () => { const r = run(c, tool); assert.strictEqual(decisionOf(r), 'ask'); assert.ok(reasonOf(r).includes('stash'), reasonOf(r)); });
+    }
+    sameAsk('git stash drop', 'git stash drop', tool);
+    table('allow', ['git stash', 'git stash pop', 'git stash list', 'git stash apply', 'git stash show'], tool);
+    timedRun('78 stash x repeated', rep78('git stash x '), 'allow', tool);
+    timedRun('78 stash + 500 KB spaces + drop', 'git stash' + ' '.repeat(KB500) + 'drop', 'ask', tool, 'stash');
+    // Task 6: clean with a force flag after a path (AC5, AC9)
+    for (const c of ['git clean src -f', 'git clean -d src -f', 'git clean src --force']) sameAsk(c, 'git clean -f', tool);
+    table('allow', ['git clean -n', 'git clean -n src'], tool);
+    timedRun('78 clean x repeated', rep78('git clean x '), 'allow', tool);
+    timedRun('78 clean x repeated + -f', rep78('git clean x ') + '-f', 'ask', tool, 'untracked');
+    // Task 7: abbreviated --worktree (AC6)
+    for (const c of ['git restore --work --staged a.js', 'git restore --worktr -S a.js', 'git restore --w --staged a.js']) {
+      test(`#78 ${tool} ask: ${JSON.stringify(c)}`, () => { const r = run(c, tool); assert.strictEqual(decisionOf(r), 'ask'); assert.ok(reasonOf(r).includes(LC), reasonOf(r)); });
+    }
+    table('allow', ['git restore --staged a.js'], tool);
+    // Task 8: --pathspec-from-file names paths (AC7, AC9)
+    for (const c of ['git restore --pathspec-from-file=list.txt', 'git restore --source=HEAD --pathspec-from-file=list.txt']) {
+      test(`#78 ${tool} ask: ${JSON.stringify(c)}`, () => { const r = run(c, tool); assert.strictEqual(decisionOf(r), 'ask'); assert.ok(reasonOf(r).includes(LC), reasonOf(r)); });
+    }
+    table('allow', ['git restore --staged --pathspec-from-file=list.txt'], tool);
+    timedRun('78 restore --staged --pathspec-from-file repeated', rep78('git restore --staged --pathspec-from-file=x\n'), 'allow', tool);
+  }
+  // Task 9: Bash backslash-newline continuation in restore (AC10)
+  const CONT = 'git restore \\\n';
+  table('allow', [CONT + '--staged a.js'], 'Bash');
+  run78('Bash ask: git restore backslash-newline a.js', () => { const r = run(CONT + 'a.js', 'Bash'); assert.strictEqual(decisionOf(r), 'ask'); assert.ok(reasonOf(r).includes(LC), reasonOf(r)); });
+  timedRun('78 restore continuation repeated', rep78(CONT + '--staged a.js\n'), 'allow', 'Bash');
+}
