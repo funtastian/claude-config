@@ -415,5 +415,14 @@ table('allow', [
 ], 'PowerShell');
 table('deny', ['Remove-Item -Recurse -Force * *>$null', 'Remove-Item -Recurse -Force *'], 'PowerShell');
 table('deny', ['rm -rf x *>/dev/null']);
+// ---- #70 task 4: PowerShell rd / rmdir alias of Remove-Item
+table('deny', [
+  'rd -Recurse -Force C:\\', 'rmdir -Recurse -Force C:\\', 'rd -r -fo D:\\', 'rmdir -Recurse -Force ~',
+], 'PowerShell');
+table('deny', ['pwsh -c "rd -Recurse -Force C:\\"']);
+table('allow', ['rd -Recurse -Force .\\build', 'rmdir .\\build'], 'PowerShell');
+const RDP = 'rd -Recurse -Force x ';
+scanTimed('PowerShell rd repeated, harmless target (AC2)', RDP.repeat(KB500 / RDP.length), 'allow', 'PowerShell');
+scanTimed('PowerShell rd repeated, ending in a root (AC2)', RDP.repeat(KB500 / RDP.length) + 'rd -Recurse -Force C:\\', 'deny', 'PowerShell');
 scanTimed('rm repeated, harmless target (AC2)', RM.repeat(KB500 / RM.length), 'allow');
 scanTimed('rm repeated, ending in a root (AC2)', RM.repeat(KB500 / RM.length) + 'rm -rf /', 'deny');

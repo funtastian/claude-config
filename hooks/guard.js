@@ -224,7 +224,11 @@ function deleteDeny(text, ps) {
   const runs = { rm: null, rd: null, ri: null };
   const onWord = (w) => {
     const kind = deleteKind(w);
-    if (kind) { if (!runs[kind]) runs[kind] = { rec: false, force: false, target: false }; return null; }
+    if (kind) {
+      // rd / rmdir is cmd's `rd /s` and also PowerShell's alias of Remove-Item: it opens both runs.
+      for (const k of kind === 'rd' ? ['rd', 'ri'] : [kind]) if (!runs[k]) runs[k] = { rec: false, force: false, target: false };
+      return null;
+    }
     for (const k of ['rm', 'rd', 'ri']) if (runs[k] && markWord(k, runs[k], w)) return k;
     return null;
   };
