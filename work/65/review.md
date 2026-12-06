@@ -1,52 +1,44 @@
 # Review #65
-VERDICT: changes-requested
+VERDICT: approve
+
+Round 2, after the rebase onto main (with #72). BASE b8d2ba5 = `git merge-base main HEAD`. Code diff: hooks/guard.js (+170/-21) and hooks/guard.test.js (+96, one `#65` block after the #72 rows, nothing else touched).
 
 ## Checks
-- `node --test <WT>/hooks/` → 529 tests, 528 pass, 0 fail, 1 skipped (the existing statusline skip)
-- `GUARD_SCRIPT=<WT>/hooks/guard.js node --test <BASE guard.test.js>` (the BASE suite run against the HEAD guard) → 446/446 pass: every row from before this item keeps its decision (AC9)
-- `GUARD_SCRIPT=<BASE guard.js> node --test --test-name-pattern=... <WT>/hooks/guard.test.js` (the new rows run against the BASE guard) → 31 of 81 fail as expected, including `#65 timing Bash/PowerShell push x repeated` (20 s timeout). So the regression tests do fail without the fix.
-- `node --check hooks/guard.js hooks/guard.test.js` → ok (the repo has no lint or build config)
-- Hook-process timing, HEAD, 500 KB hostile inputs, Bash and PowerShell (scratchpad timing.js; 30 inputs × 2 dialects). These were the AC8 set plus new attacks on the new code: mention spans with `-C x`, `it's` and `a'b`, 12-option mentions, a mention followed by a real command, `$'` runs, `$'-C'` repeated, `\`/backtick + LF/CRLF continuations, a joined long line + `--force`, a long `-C ... commit -m` message, and whitespace runs → all 77–450 ms. The slowest was `git "-C" x push y` repeated at about 300 ms. Max < 0.5 s.
-- Differential fuzz BASE vs HEAD, in process (scratchpad fuzz.js): about 160k random git commands, each in both dialects. The losses (ask → allow) were all "too complex" asks. Almost all are explained by the intended ANSI-C/AC6 fixes. The one real class is reported under Findings.
-- 83 everyday git commands × 2 dialects (git push / commit -m / heredoc commit / -C repo / git.exe / PowerShell / continuations; scratchpad everyday.js) → no new ask or deny. The only differences are the intended AC6 `--grep`/`-S "git -C it's"` asks, now gone.
+- `node --test <WT>/hooks/` → 622 tests, 621 pass, 0 fail, 1 skipped (the existing statusline skip)
+- `GUARD_SCRIPT=<WT>/hooks/guard.js node --test <BASE guard.test.js>` (BASE suite incl. #72 rows, run against the HEAD guard) → 531/531 pass. Every row from before this item keeps its decision (AC9, S7). The #72 delete rows are unaffected.
+- `GUARD_SCRIPT=<BASE guard.js> node --test --test-name-pattern="#65" <WT>/hooks/guard.test.js` → 26 of 48 named #65 rows fail on BASE, including both `push x repeated` timings (20 s timeout), git.exe, quoted options, continuations and the mention timing. So the regression rows do fail without the fix. The round-2 `cmd /c` rows pass on BASE (BASE asked "too complex"). They guard against round 1's HEAD, which allowed them, so that is expected.
+- `node --check hooks/guard.js hooks/guard.test.js` → ok. The repo has no lint or build config (no package.json, no eslint config).
+- Differential fuzz BASE vs HEAD, in process (scratchpad r65b/fuzz.js): 100k random git-flavoured commands × 2 dialects. **ask → allow:** 904 Bash and 1204 PS, all of them BASE "too complex" asks, none a BASE rule ask. **allow → ask:** 152 per dialect, from intended changes: `$'-C'` counts as an option, then an unterminated `'` asks "too complex"; `git.exe`; the joined view. **Same ask with a different reason (TC → rule):** 1507 per dialect, which is the fallback scan at work. No deny changed.
+- Targeted loss classifier (scratchpad r65b/loss.js): 60k quoted-mention commands (cmd /c, cmd.exe, ssh, sh -c, pwsh, Start-Process, docker exec, xargs, eval…) × 2 dialects. 9285 BASE ask → HEAD allow, all of them BASE "too complex". After removing the apostrophes, BASE gives **no rule ask in any** of them: each risky part is either not risky or one the rules miss in plain spelling too (see Minor 1).
+- Whole-hook timing, HEAD, 500 KB hostile inputs (scratchpad r65b/timing.js): 20 inputs × Bash and PowerShell. The set covers the AC1/AC8 inputs plus new attacks on the fallback: repeated mentions followed by `reset --hard`, mentions with `push` words, mixed-case `git`/`GIT` mentions (both caches), one huge span, `cmd /c` O'Brien paths repeated (`/` and `\`), `'x` mentions, a far-away apostrophe, the ssh split, `$'` runs, continuation + `--force`, a long `-C commit` message and a whitespace run. All took 66–285 ms, max 285 ms (< 2 s).
 
 ## Spec
-- S1/AC1 linear push rules, 500 KB `git push x ` + `--force` → ask < 2 s → met (`aheadTable`, guard.js:137-146; test `#65 timing ... + --force`; measured 193 ms). I checked the lookahead table against the old `.*` semantics (line terminators `\n \r \u2028 \u2029`, `$` = end of input) and found it equivalent.
-- S2/AC2 line continuations (Bash `\`+LF, PS backtick+LF/CRLF) → met (`joinContinuations`, guard.js:102-121; sameAskT rows). Even backslash runs (`\\`+LF) are correctly not joined.
-- S3/AC3 `git.exe` → met (start regex guard.js:150; rows in both dialects; `git.exe status` allow)
-- S4/AC4 quoted option words and `$'-C'` → met (guard.js:190; rows)
-- AC5 ANSI-C value → met (gitWordEnd guard.js:54-62; rows)
-- S5/AC6 `git log --grep "git -C it's"` no decision → met, but the change is broader than S5 allows (see Findings)
-- AC7 `git -C ../repo commit -m "..."` no decision → met (isTextCommand guard.js:426-436). I probed the deny direction: `$(...)`, backtick and `(...)` values, `-c`, and a trailing real delete all keep deny.
-- S6/AC8 timings → met (test rows plus my own 60 hostile runs, all < 0.5 s)
-- S7 "every existing ask keeps holding apart from the listed fixes", plus plan Out of scope "risky git commands inside quoted arguments of non-text commands keep asking as today" → **wrong** for a git command inside a quoted string run by `cmd /c` (see Findings)
-- AC9 pins → met. AC10 a row per command → met.
+- Round 1 Critical (`cmd /c` with an apostrophe path) → **fixed**. HEAD asks with the rule reason for all 6 round-1 commands. It also asks for the ssh/eval quote splits with BASE's reset reason, and for `branch -D`, `checkout . && echo x`, `reset --hard&&echo ok`, `status & git reset --hard` and `-c x=y reset --hard` variants. Code: guard.js:184 marks `bad`, and :195-216 (`wordScan`) reads the rest of the text as whitespace words and tests the rules at each word start. Budget exhaustion still asks (:211). Rows: guard.test.js `Round 2` table block, both dialects.
+- Deliberate side effect ("after an unparseable quoted mention, a rule word anywhere later asks") → **accepted**. BASE answered every such command "too complex", so in practice HEAD asks for a subset of what BASE asked for, only with a rule reason. Example: `git log --grep "git -C it's" && echo reset --hard` was ask (too complex) and is now ask (reset). The fuzz found no new rule asks from it in 200k runs. A new ask over a BASE allow needs a contrived quote layout: `ls "git -C it's" ' ' && echo reset --hard`. That is the fail-closed direction, which the plan accepts ("an unneeded prompt is acceptable"). The reason can name a git rule for a non-git word. That is cosmetic. Reading to the end of the text rather than the span is needed for the ssh split cases.
+- S1/AC1 linear push rules → met (aheadTable guard.js:113-122; `#65 timing ... + --force`; measured 220 ms)
+- S2/AC2 continuations → met (joinContinuations :79-100; sameAskT rows)
+- S3/AC3 `git.exe` → met (:127; rows in both dialects)
+- S4/AC4 quoted and `$'` option words → met (:178; rows)
+- AC5 ANSI-C → met (gitWordEnd :54-62; rows; probe: BASE allow → HEAD ask)
+- S5/AC6 `git log --grep "git -C it's"` no decision → met (both dialects; probe and rows)
+- AC7 `git -C ../repo commit -m "never git push --force to main"` → met (isTextCommand :502-512; probe BASE ask → HEAD allow)
+- S6/AC8 timings → met (rows plus 40 own runs, max 285 ms)
+- S7/AC9 every earlier row keeps its decision → met (BASE suite 531/531 on HEAD). The fuzz found no lost rule ask.
+- AC10 a row per command, suite passes → met
 
 ## Findings
-- [Critical] hooks/guard.js:194 + :209. In a quoted git mention, a word that cannot be parsed before the closing quote now ends the match with no decision, and the rest of the span is never checked. That is only safe if the span is never run. It is not safe when the span is run by a shell that does not treat `'` as a quote. Examples, BASE ask → HEAD allow:
-  - PowerShell `cmd /c "git -C C:\Users\O'Brien\repo reset --hard"`
-  - Bash `cmd /c "git -C C:/Users/O'Brien/repo reset --hard"`
-  - Bash `cmd.exe /c "git -C C:/Users/O'Brien/repo push --force origin feature"`
-  - PowerShell `cmd /c "git -C C:\Users\O'Brien\repo push origin main"`
-  - Bash `cmd //c "git -C C:/O'Brien/repo clean -fdx"`
-  - PowerShell `Start-Process cmd -ArgumentList "/c git -C C:\O'Brien\r reset --hard"`
-
-  cmd.exe runs each of these as written: an apostrophe in a Windows path is ordinary, so this is a destructive command passing with no prompt. The plan's Expected section says exactly this is not acceptable. The same gap also drops BASE's rule-reason asks (not just "too complex") for quote splits joined by ssh/eval, e.g. `ssh host "git -C it's" "x' reset --hard"` and `ssh host 'git -C "a' 'b" reset --hard'`. design.md accepts that part as a residual, but it contradicts S7, because BASE's reason there was reset/force-push, not too complex.
-
-  → Fix: when a limited walk hits an unparseable word, do not stop. Read the rest of the span up to the limit as whitespace-separated words and test the rules at each word start; a rule hit returns its reason. Then, if still nothing, rescan the match without a limit and keep any rule reason it finds. Drop only `GIT_TOO_COMPLEX` caused by an unparseable word, and keep budget exhaustion as ask. Add test rows for the commands above (ask, both dialects where they apply) and re-run the AC8 timings.
-
-  I prototyped this in the scratchpad (proto_lib.js). All 9 cmd cases and the 4 ssh/eval cases ask again with the rule reason, and AC6 (`git log --grep "git -C it's"`) stays at no decision in both dialects. (confidence 85)
+- none
 
 ## Minor
-- hooks/guard.test.js:472-485 `sameAskT`/`timedT` duplicate the existing `sameAsk` (:229) and `timedRun` (:286), with a tool parameter and a reason check added. implement.md explains this keeps the #72 merge clean; fold them into the originals after #72.
-- hooks/guard.js:197 `if (end > limit) return 'limit'` can only trigger through the Bash backslash / PS backtick skip, and those chars make the text unclean, so no mention walk reaches it. A one-line comment would save a reader from looking for the case.
+- Residual of the round-1 class. Commands of the form `cmd /c "git -C C:\Users\O'Brien\repo push --force"`, `... push -f"`, `... checkout ."` and `... restore -- ."` were BASE ask ("too complex"). In HEAD they get no decision. HEAD answers them the same as the spelling without the apostrophe (`cmd /c "git push --force"` is allowed in BASE too), and S5 asks for exactly this "too complex" ask to be dropped. So the cause is the pre-existing rule gap: a flag or `.` directly followed by `"`. #76 covers `--force"`, but not `checkout ."` / `restore -- ."`. I suggest adding those two to #76. Probes: scratchpad r65b/probe.js and probe2.js.
+- guard.js:203-207 `wordScan` applies the lowercase-only `branch -D` rule using the case of the mention's `git`, even for words that are not after that `git`. Harmless: it only narrows an ask that BASE answered "too complex".
+- `sameAskT` / `timedT` duplicating `sameAsk` / `timedRun` is deferred to #76 per the SM. Not judged here.
 
 ## Knowledge candidates
-- Joined view: the command text with line continuations removed (Bash `\`+LF; PowerShell backtick+LF or CRLF, odd-length runs only). The git scan reads it only after the original text gave no reason (seen: hooks/guard.js joinContinuations / gitAsk).
-- Quoted git mention: a `git` match inside a whole-word quoted span of clean text with no `$`. Its words are read only up to the closing quote (seen: hooks/guard.js gitScan mentionLimit).
-- Rule: a shell that runs a quoted string may not share Bash/PowerShell quoting (cmd.exe treats `'` as ordinary), so text inside a quoted span cannot be assumed to be only a mention (seen: this review, cmd /c finding).
+- Fallback word scan: when a quoted git mention has a word that cannot be parsed, the guard reads the rest of the text as whitespace-separated words and tests the git rules at each word start; a hit asks with that rule's reason, otherwise no decision (seen: hooks/guard.js wordScan, implement.md "Review round 2").
+- Rule: a shell that runs a quoted string may not share Bash/PowerShell quoting (cmd.exe treats `'` as ordinary), so text inside a quoted span cannot be assumed to be only a mention (seen: review round 1 and 2, cmd /c rows in guard.test.js).
+- Joined view / quoted git mention / clean text: as listed in design.md and round 1.
 
 ## Out of scope
-- `bash -c 'git -C "it'"'"'s dir" reset --hard'` (the common `'"'"'` idiom) gets no decision in BASE and in HEAD: the span is not a whole word, and the BASE parse already misses it. Pre-existing, hooks/guard.js gitWordEnd.
-- `git push origin x --force)` or `--force"` (flag followed by `)` or `"`) and `git clean --force` are not caught. Pre-existing, rules at guard.js:24-27 (BASE) / FORCE_TOKEN; partly listed in design.md Out of scope.
-- `git reset HEAD~1` / `git checkout -- <file>` get no decision. Pre-existing rule choice, not part of this item.
+- `cmd /c "git push --force"`, `git push origin x --force"` and `git checkout ."`: a flag or `.` followed by `"` misses the rule in BASE and HEAD. hooks/guard.js FORCE_TOKEN :111 and the checkout/restore rule :29. `--force"` is tracked in #76.
+- `bash -c 'git -C "it'"'"'s dir" reset --hard'` (the `'"'"'` idiom) gets no decision. Pre-existing, tracked in #76.
