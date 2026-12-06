@@ -10,8 +10,10 @@
 const dangerTarget = String.raw`(\s|=|^)("|')?(/|~|~/|\$HOME|\$env:USERPROFILE|\$env:HOMEDRIVE|\*|\.|\.\.|[A-Za-z]:\\?|[A-Za-z]:/|/c/?|/\*)("|')?(\s|;|&|\||$)`;
 // Matches `git` plus any global options (-C <dir>, -c k=v, --git-dir=.., --no-pager ...) up to the subcommand. Any reading of the
 // options that reveals a risky subcommand counts, so an option value may also be taken as the subcommand (fail closed).
-const gitWord = String.raw`(?:"(?:[^"\\\x60]|[\\\x60][\s\S])*"|'[^']*'|[\\\x60][\s\S]|[^\s"'\\\x60])+`;
-const gitPrefix = String.raw`\bgit(?:\s+-(?:${gitWord})?(?:\s+(?!-)${gitWord})?)*\s+`;
+// A backslash or backtick is read both as an escape (Bash) and as a plain character (PowerShell paths like C:\repo\), and
+// $( ) / backtick substitutions may contain spaces.
+const gitWord = String.raw`(?:"(?:[^"\\\x60]|[\\\x60][\s\S])*(?:"|[\\\x60]"(?=\s|$))|'[^']*'|\$\([^)]*\)|\x60[^\x60]*\x60|[\\\x60][\s"']?|[^\s"'\\\x60]+(?![^\s"'\\\x60])){1,64}`;
+const gitPrefix = String.raw`\bgit(?:\s+-(?:${gitWord})?(?:\s+(?!-)${gitWord})?){0,12}\s+`;
 const R = (s) => new RegExp(s, 'i'); // PowerShell -match is case-insensitive
 
 const deny = [

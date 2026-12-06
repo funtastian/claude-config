@@ -260,3 +260,12 @@ table('allow', [
 
 // ---- #19 (tester): other global options and restore also ask
 table('ask', ['git -C ../repo restore .', 'git -p reset --hard', 'git --bare reset --hard', 'git --exec-path=/x push --force origin feature', 'git --paginate push -f origin feature']);
+
+// ---- #19 round 2: backslash, backtick and $( ) in option values must not hide the subcommand
+table('ask', [
+  'git -C "C:\\repo\\" reset --hard', 'git -C "C:\\repo\\" push --force origin feature', 'git -C C:\\repo\\ push --force origin feature', 'git -C .\\repo\\ reset --hard',
+], 'PowerShell');
+table('ask', [
+  'git -C $(git rev-parse --show-toplevel) push --force origin feature', 'git -C $(dirname "$f") reset --hard', 'git -C `pwd` push --force origin feature',
+]);
+timed('(d) many backslash-ended options then plain text', 'git -C a\\ '.repeat(KB500 / 20) + 'x', 'allow');
