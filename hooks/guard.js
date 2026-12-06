@@ -519,7 +519,7 @@ const deny = [
 // `deleteDeny(text, ps)` returns a deny reason or null. It reads the text once, left to right, as a stream of words and does not
 // care where commands start: quotes, commas, `=`, parentheses, braces, redirects, separators and backticks are only word breaks,
 // so words inside quotes, subshells and substitutions are seen. A delete word (rm, rd, rmdir, Remove-Item, ri, del, erase, find) opens a "run" for its
-// kind; every later word marks the run recursive, force or target; a complete run denies. Pipeline carry: an rm/ri delete word takes a target named earlier in the same | pipeline (in unclean text: anywhere earlier); a find run with a target hands it to an rm inside it (-exec rm). A Bash loop (a piped while, or a for whose list holds a target) hands its target to every rm in its body. A cmd del / erase run with /s completes on a drive root. A . that a filter narrows (a filtered bare find run, or a find / grep -l / Get-ChildItem -Include stage) is not handed on. Only tiny regexes on bounded strings run in the loop.
+// kind; every later word marks the run recursive, force or target; a complete run denies. Pipeline carry: an rm/ri delete word takes a target named earlier in the same | pipeline (in unclean text: anywhere earlier); a find run with a target hands it to an rm inside it (-exec rm). A Bash loop (a piped while, or a for whose list holds a target) hands its target to every rm in its body. A cmd del / erase run with /s completes on a drive root. A pipeline stage is the delete stage only when its command word (after prefixes such as sudo, env or xargs and its options) is a delete command; any other middle stage only transforms paths. A . that a filter narrows (a filtered bare find run, or a find / grep -l / Get-ChildItem -Include stage) is not handed on. Only tiny regexes on bounded strings run in the loop.
 const DELETE_KINDS = {
   rm: 'Recursive force delete of a root, home or wildcard path',
   rd: 'Recursive delete of a drive root',
@@ -811,6 +811,24 @@ function emptyValueFollows(text, i) {
   return (text[j] === '"' || text[j] === "'") && text[j + 1] === text[j];
 }
 
+// xargs options that take a value. A value counts as a word only when the next token holds a non-break character: `-I {}`, `-I{}`
+// and `-I '{}'` give no value word, so the command word after them must not be eaten.
+const XARGS_OPT_VALUE = new Set(['-a', '-d', '-E', '-I', '-L', '-n', '-P', '-s', '--arg-file', '--delimiter', '--max-args', '--max-procs', '--max-chars', '--process-slot-var']);
+const XARGS_OPT_EQ = new Set(['--eof', '--replace', '--max-lines']);
+// After an option word that ends at i: does its value produce a word? Skips one `=` or the blanks, then scans one token.
+function xargsValueWord(text, i) {
+  const n = text.length;
+  let j = i;
+  if (text[j] === '=') j++;
+  else while (j < n && (text[j] === ' ' || text[j] === '\t')) j++;
+  for (; j < n; j++) {
+    const c = text[j];
+    if (c === ' ' || c === '\t' || c === ';' || c === '|' || c === '&' || c === '\n' || c === '\r') return false;
+    if (!isBreakChar(c)) return true;
+  }
+  return false;
+}
+
 function deleteDeny(text, ps) {
   const runs = { rm: null, rd: null, ri: null, rdx: null, find: null, cdel: null };
   let stage = newStage(); // the current pipeline stage: its command kind and which targets it named
@@ -831,7 +849,6 @@ function deleteDeny(text, ps) {
       // `bare` = the bare, unquoted command word of its segment. Only such a run may close at a separator: a stored or
       // aliased delete word can run after the separator, so its run stays open (fails closed).
       for (const k of kind === 'rd' ? ['rd', 'ri'] : kind === 'del' ? ['ri', 'cdel'] : [kind]) {
-        stage.del = true;
         if (!runs[k]) runs[k] = { rec: false, force: false, target: false, bare };
         else if (!bare) runs[k].bare = false;
         // Pipeline carry (in unclean text: any earlier target) and find-run carry hand a target to the delete word.
@@ -852,6 +869,8 @@ function deleteDeny(text, ps) {
   let valueEnd = -1; // end of the last git option value
   let optValue = false; // the previous word was a git option that takes a separate value
   let cmdPos = true; // no word yet in this segment, apart from prefix words (PREFIX_WORDS, git global options)
+  let xargsWin = false; // the command word was xargs: its options and prefix words come before the command it runs
+  let xargsSkip = false; // the previous word was an xargs option that takes the next word as its value
   for (let i = 0; i <= n; i++) {
     if (i < n && !isBreakChar(text[i])) { if (ws < 0) ws = i; continue; }
     if (ws >= 0) {
@@ -880,6 +899,19 @@ function deleteDeny(text, ps) {
         else if (gitOpts && GIT_OPT_FLAG.test(w)) { /* stays in the prefix */ }
         else if (PREFIX_WORDS.has(lw)) gitOpts = lw === 'git';
         else cmdPos = false;
+      }
+      // The stage is the delete stage only when its command word (the word that ended command position, or the command that
+      // follows xargs and its options) is a delete command. A delete word as an argument does not count.
+      if (!redirect) {
+        let cmdWord = false;
+        if (wasCmd && !cmdPos) { cmdWord = true; if (w === 'xargs') { xargsWin = true; cmdWord = false; } }
+        else if (xargsWin) {
+          if (xargsSkip) xargsSkip = false;
+          else if (w[0] === '-') {
+            if ((XARGS_OPT_VALUE.has(w) || (XARGS_OPT_EQ.has(w) && text[i] === '=')) && xargsValueWord(text, i)) xargsSkip = true;
+          } else if (!(PREFIX_WORDS.has(w.toLowerCase()) || w === 'xargs')) { cmdWord = true; xargsWin = false; }
+        }
+        if (cmdWord && deleteKind(wj)) stage.del = true;
       }
       if (!redirect) {
         if (clean && quote === null && !ps) {
@@ -965,7 +997,7 @@ function deleteDeny(text, ps) {
         pipeTarget = false; stage = newStage(); pendingDot = false;
       }
       if (runs.find && runs.find.bare) runs.find = null;
-      cmdPos = true; gitOpts = false; optValue = false; valueEnd = -1;
+      cmdPos = true; gitOpts = false; optValue = false; valueEnd = -1; xargsWin = false; xargsSkip = false;
       if (runs.rm && runs.rm.bare) runs.rm = null;
       if (runs.ri && runs.ri.bare) runs.ri = null;
       if (runs.cdel && runs.cdel.bare) runs.cdel = null;
