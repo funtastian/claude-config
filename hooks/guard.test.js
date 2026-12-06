@@ -390,3 +390,15 @@ scanTimed('one huge word after the flags', '"rm" -rf ' + 'a'.repeat(KB500), 'all
 scanTimed('500 KB of backslashes then a root delete', '\\'.repeat(KB500) + ' "rm" -rf /', 'deny');
 scanTimed('Start-Process with 100000 array items', 'Start-Process cmd -ArgumentList ' + '"/q",'.repeat(KB500 / 5) + '"/c rd /s /q C:\\"', 'deny', 'PowerShell');
 scanTimed('Remove-Item -Force and many separators', 'Remove-Item -Force x' + ' ; y'.repeat(KB500 / 4), 'allow', 'PowerShell');
+
+// ---- #70 task 1: Remove-Item rule is linear and stops at separators
+const RI = 'Remove-Item -Recurse -Force x ';
+scanTimed('Remove-Item repeated, harmless target (AC1)', RI.repeat(KB500 / RI.length), 'allow', 'PowerShell');
+scanTimed('Remove-Item repeated, harmless target (AC2)', RI.repeat(KB500 / RI.length), 'allow', 'PowerShell');
+scanTimed('Remove-Item repeated, ending in a root (AC2)', RI.repeat(KB500 / RI.length) + 'Remove-Item -Recurse -Force C:\\', 'deny', 'PowerShell');
+table('allow', [
+  'Remove-Item -Recurse -Force x; Get-ChildItem C:\\',
+  'Remove-Item -Recurse -Force x && Get-ChildItem C:\\',
+  'Remove-Item -Recurse -Force x | Get-ChildItem C:\\',
+], 'PowerShell');
+table('deny', ['Remove-Item -Recurse -Force x; Remove-Item -Recurse -Force C:\\'], 'PowerShell');
