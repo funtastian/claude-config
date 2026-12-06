@@ -4,3 +4,5 @@ log:
 - 2026-12-06 started
 - 2026-12-06 ba round 1 questions (3); SM answered with recommendations under blanket approval (1 yes, 2a, 3 yes)
 - 2026-12-06 ba round 2 dispatched
+- 2026-12-06 ba round 2 54K done, 10 criteria; checkpoint passed under blanket approval
+- 2026-12-06 explorer dispatched
