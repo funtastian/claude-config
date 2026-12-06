@@ -601,3 +601,33 @@ table('deny', ['dd' + NL + 'of=/dev/sda', 'DD if=/dev/zero OF=/dev/sda', 'dd if=
   }
   table('allow', ['git push --force-with-lease origin feature']);
 }
+
+// ==== #76: remaining git gaps (quote idiom, force/dot end, clean, checkout/restore paths) ====
+{
+  const PS = 'PowerShell';
+  const rep = (s) => s.repeat(Math.ceil(KB500 / s.length));
+  const LOCAL = 'local changes';
+  const askLocal = (command, tool) => test(`#76 ${tool} ask (local changes): ${command}`, () => {
+    const r = run(command, tool);
+    assert.strictEqual(decisionOf(r), 'ask');
+    assert.ok(reasonOf(r).includes(LOCAL), reasonOf(r));
+  });
+  table('ask', ["bash -c 'git -C \"it'\"'\"'s dir\" reset --hard'"]);
+  for (const tool of ['Bash', PS]) {
+    sameAsk('git push origin x --force)', 'git push --force', tool);
+    sameAsk('git push origin x --force"', 'git push --force', tool);
+    table('allow', ['git push origin x --force-with-lease)', 'git push origin x --force-with-lease"'], tool);
+    for (const c of ['git clean --force', 'git clean -d --force', 'git clean -d -f', 'git clean -fd', 'git clean -fdx']) sameAsk(c, 'git clean -f', tool);
+    table('allow', ['git clean -n'], tool);
+    sameAsk('cmd /c "git checkout ."', 'git checkout .', tool);
+    sameAsk('cmd /c "git restore -- ."', 'git checkout .', tool);
+    for (const c of ['git checkout -- src/a.js', 'git checkout HEAD -- src/a.js']) askLocal(c, tool);
+    table('allow', ['git checkout main', 'git checkout -b x', 'git checkout x'], tool);
+    for (const c of ['git restore src/a.js', 'git restore -- src/a.js', 'git restore --source=HEAD~1 src/a.js', 'git restore --staged --worktree src/a.js']) askLocal(c, tool);
+    table('allow', ['git restore --staged src/a.js', 'git restore -S src/a.js'], tool);
+    timedRun('restore x repeated', rep('git restore x '), 'ask', tool, LOCAL);
+    timedRun('checkout -- x repeated', rep('git checkout -- x '), 'ask', tool, LOCAL);
+  }
+  table('allow', ['git reset HEAD~1', 'git reset --soft HEAD~1', 'git reset --mixed HEAD~1']);
+  table('ask', ['git reset --hard HEAD~1']);
+}

@@ -23,11 +23,72 @@ const MAX_GIT_OPTIONS = 12;
 // The two push rules (force, main/master) come first in gitScan, with a lookahead table instead of `.*`.
 const gitRules = [
   [new RegExp(String.raw`reset\s+--hard\b`, 'iy'), 'git reset --hard discards uncommitted work'],
-  [new RegExp(String.raw`clean\s+-[a-zA-Z]*f`, 'iy'), 'git clean -f permanently deletes untracked files'],
+  [/clean\s/iy, 'git clean -f permanently deletes untracked files', false, (text, end) => cleanForces(text, end)],
   // Case-sensitive on purpose: -D force-deletes, lowercase -d is the safe delete (and only a lowercase `git`).
   [new RegExp(String.raw`branch\s+-D\b`, 'y'), 'Force-deleting a branch', true],
-  [new RegExp(String.raw`(checkout|restore)\s+(--\s+)?\.(\s|$)`, 'iy'), 'Discarding all local changes'],
+  [new RegExp(String.raw`(checkout|restore)\s+(--\s+)?\.(\s|$|\)|")`, 'iy'), 'Discarding all local changes'],
+  [/checkout\s/iy, 'Discarding local changes to files', false, (text, end) => checkoutDiscards(text, end)],
+  [/restore\s/iy, 'Discarding local changes to files', false, (text, end) => restoreDiscards(text, end)],
 ];
+// Argument readers for the rules above: read the words after the keyword (at most MAX_GIT_OPTIONS of them; needing more fails closed
+// and the rule fires). A word ends at whitespace or a command separator; a separator or the end of the text ends the arguments.
+const isSep = (c) => c === ';' || c === '&' || c === '|' || c === '(' || c === ')' || c === '<' || c === '>';
+function nextWord(text, i) {
+  const n = text.length;
+  while (i < n && isSpace(text[i])) i++;
+  if (i >= n || isSep(text[i])) return null;
+  let e = i;
+  while (e < n && !isSpace(text[e]) && !isSep(text[e])) e++;
+  return [i, e];
+}
+const shortLetters = (w) => { const m = /^-([a-zA-Z]*)/.exec(w); return w[1] !== '-' && m ? m[1] : null; };
+function cleanForces(text, i) {
+  for (let k = 0; k < MAX_GIT_OPTIONS; k++) {
+    const r = nextWord(text, i);
+    if (!r) return false;
+    const w = text.slice(r[0], r[1]);
+    i = r[1];
+    if (w === '--') return false;
+    if (w.startsWith('--force')) return true;
+    if (w[0] !== '-') return false;
+    const l = shortLetters(w);
+    if (l !== null && /[fF]/.test(l)) return true;
+    if (w === '-e' || w === '--exclude') { const v = nextWord(text, i); if (!v) return false; i = v[1]; }
+  }
+  return true;
+}
+function checkoutDiscards(text, i) {
+  let commits = 0;
+  for (let k = 0; k < MAX_GIT_OPTIONS; k++) {
+    const r = nextWord(text, i);
+    if (!r) return false;
+    const w = text.slice(r[0], r[1]);
+    i = r[1];
+    if (w === '--') return nextWord(text, i) !== null;
+    if (w[0] !== '-' && ++commits > 1) return false;
+  }
+  return true;
+}
+function restoreDiscards(text, i) {
+  let staged = false;
+  let worktree = false;
+  for (let k = 0; k < MAX_GIT_OPTIONS; k++) {
+    const r = nextWord(text, i);
+    if (!r) return false;
+    const w = text.slice(r[0], r[1]);
+    i = r[1];
+    if (w === '--') return nextWord(text, i) !== null && (!staged || worktree);
+    if (w[0] !== '-') return !staged || worktree;
+    if (w === '--staged') staged = true;
+    else if (w === '--worktree') worktree = true;
+    else if (w === '-s' || w === '--source') { const v = nextWord(text, i); if (!v) return false; i = v[1]; }
+    else {
+      const l = shortLetters(w);
+      if (l !== null) { if (l.includes('S')) staged = true; if (l.includes('W')) worktree = true; }
+    }
+  }
+  return true;
+}
 const isSpace = (c) => c === ' ' || c === '\t' || c === '\n' || c === '\r' || c === '\v' || c === '\f';
 
 // End index of the word starting at i, or -1 if it cannot be parsed (unterminated quote, $( without ")" ).
@@ -120,16 +181,24 @@ function joinContinuations(text, ps) {
   return parts.join('');
 }
 
-// Returns the reason to ask about, or null. The original text is scanned first; the joined view only if that gives no reason.
+// Quote-idiom view: `'"'"'` (a single quote written inside a single-quoted bash -c string) read as the `'` the inner shell sees.
+function quoteIdiomView(text) {
+  return text.includes(`'"'"'`) ? text.split(`'"'"'`).join("'") : text;
+}
+
+// Returns the reason to ask about, or null. The original text is scanned first; the joined view, then the quote-idiom view, only if the earlier ones give no reason.
 function gitAsk(text, ps) {
   const why = gitScan(text, ps);
   if (why) return why;
   const joined = joinContinuations(text, ps);
-  return joined === text ? null : gitScan(joined, ps);
+  const why2 = joined === text ? null : gitScan(joined, ps);
+  if (why2) return why2;
+  const idiom = quoteIdiomView(joined);
+  return idiom === joined ? null : gitScan(idiom, ps);
 }
 
 const isLineTerm = (c) => c === '\n' || c === '\r' || c === '\u2028' || c === '\u2029';
-const FORCE_TOKEN = /\s(--force|-f)(\s|$)/iy;
+const FORCE_TOKEN = /\s(--force|-f)(\s|$|\)|")/iy;
 const MAIN_TOKEN = /\b(main|master)\b/iy;
 // ahead[i] = a token starts at i, or text[i] is not a line terminator and ahead[i + 1] (the old `.*` tail, in one right-to-left pass).
 function aheadTable(text, token) {
@@ -151,7 +220,7 @@ function gitScan(text, ps) {
   const rules = [
     [/push\b/iy, 'Force push rewrites remote history (use --force-with-lease if you must)', false, (p) => (forceAhead ??= aheadTable(text, FORCE_TOKEN))[p + 4] === 1],
     [/push\b/iy, 'Pushing directly to main/master', false, (p) => (mainAhead ??= aheadTable(text, MAIN_TOKEN))[p + 4] === 1],
-    ...gitRules.map(([re, why, lowerOnly]) => [re, why, lowerOnly, null]),
+    ...gitRules.map(([re, why, lowerOnly, args]) => [re, why, lowerOnly, args ? (() => args(text, re.lastIndex)) : null]),
   ];
   // Quoted git mention (clean text only): a match that is a whole quoted word without `$` is read only up to its closing quote.
   let clean = null;
