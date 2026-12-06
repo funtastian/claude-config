@@ -5,3 +5,4 @@ log:
 - 2026-12-06 rebased onto b9f23a771a71c2cb09f43bdbb3ff2b085deb26e1 (after #19); explorer dispatched
 - 2026-12-06 explore done; architect dispatched
 - 2026-12-06 design done (3 options, 7 tasks, 10/10); dev round 1 dispatched
+- 2026-12-06 dev round 1 65K; tester dispatched
