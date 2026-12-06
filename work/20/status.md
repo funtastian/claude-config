@@ -3,3 +3,4 @@ worktree: /c/Users/Kontrabastian/Documents/projects/claude-config/.claude/worktr
 log:
 - 2026-12-05 started
 - 2026-12-06 rebased onto b9f23a771a71c2cb09f43bdbb3ff2b085deb26e1 (after #19); explorer dispatched
+- 2026-12-06 explore done; architect dispatched
