@@ -467,7 +467,7 @@ table('deny', ['docker rm -f web; cp -r conf .']);
 
 // ==== #72 delete-scan gaps (own block: find, pipeline carry, ri/del/erase, dashes, ${HOME}, drive roots, dd) ====
 // AC1, AC3: find -delete
-table('deny', ['find / -delete', 'find ~ -delete', 'find $HOME -type d -delete', 'find /* -delete', 'find . -delete', "find . -name '*.tmp' -delete"]);
+table('deny', ['find / -delete', 'find ~ -delete', 'find $HOME -type d -delete', 'find /* -delete', 'find . -delete']);
 table('allow', ['find build -delete', "find ./build -name '*.o' -delete", "find / -name '*.log' -print"]);
 // AC2, AC3: find -exec rm and pipeline carry into xargs rm
 table('deny', [
@@ -643,3 +643,89 @@ table('deny', ['dd' + NL + 'of=/dev/sda', 'DD if=/dev/zero OF=/dev/sda', 'dd if=
   table('allow', ['git reset HEAD~1', 'git reset --soft HEAD~1', 'git reset --mixed HEAD~1']);
   table('ask', ['git reset --hard HEAD~1']);
 }
+
+// ==== #73 delete-scan over-blocking (own block) ====
+// AC1, AC4, AC5: find -exec rm with a name filter on .
+table('allow', ['find . -name __pycache__ -exec rm -rf {} +']);
+table('deny', ['find . -exec rm -rf {} +', 'find ~ -name __pycache__ -exec rm -rf {} +']);
+// AC3: find -delete judged with the filter at the moment -delete is read
+// Moved from deny (#72) to allow: the name filter picks files inside the current folder and the folder itself is not wiped.
+table('allow', ["find . -name '*.tmp' -delete", "find ./src -name '*.pyc' -delete", 'find . -name x -delete -o -print']);
+table('deny', ['find . -delete', 'find . -type f -delete', "find . -name '*' -delete", "find / -name '*.bak' -delete", "find .. -name '*.bak' -delete",
+  'find . -delete -name x', 'find . -name x -o -delete', 'find . -name x ! -name y -delete', 'find . -name x -printf . -delete']);
+// AC1: pipe carry from a filtered find stage
+table('allow', ['find . -name "*.bak" | xargs rm -rf']);
+table('deny', ['find . | xargs rm -rf', 'echo . | xargs rm -rf', 'find $HOME -name "*.bak" | xargs rm -rf',
+  'find . -name x -printf . | xargs rm -rf']);
+// AC1: grep -l stage
+table('allow', ['grep -rl foo . | xargs rm -rf']);
+table('deny', ['grep -rl foo / | xargs rm -rf', 'grep -rl foo ~ | xargs rm -rf', 'grep -r foo . | xargs rm -rf', 'grep -rlv foo . | xargs rm -rf']);
+// AC1: Get-ChildItem stage (PowerShell)
+table('allow', ['Get-ChildItem . -Recurse -Include *.tmp | Remove-Item -Recurse -Force'], 'PowerShell');
+table('deny', ['Get-ChildItem . | Remove-Item -Recurse -Force', 'Get-ChildItem C:\\ -Recurse -Include *.tmp | Remove-Item -Recurse -Force',
+  'Get-ChildItem $HOME -Recurse -Include *.tmp | Remove-Item -Recurse -Force', 'Get-ChildItem . -Include * | Remove-Item -Recurse -Force'], 'PowerShell');
+// AC2, AC6: grouping characters inside quotes are literal
+table('allow', ['git add . && git commit -m "wip (temp)" && rm -rf build']);
+table('deny', ['git add . && git commit -m "wip (temp)" && rm -rf /', '(echo /) | xargs rm -rf', 'echo $(echo /) | xargs rm -rf']);
+// AC2, AC6: a trailing comment is clean
+table('allow', ['tar -czf out.tgz . && rm -rf build # done']);
+table('deny', ['tar -czf out.tgz . && rm -rf ~ # done', 'echo "/" | xargs rm -rf # x']);
+// AC2, AC6: simple ${NAME}
+table('allow', ['Set-Location ${HOME}; Remove-Item -Recurse -Force .\\obj'], 'PowerShell');
+table('deny', ['Set-Location ${HOME}; Remove-Item -Recurse -Force C:\\'], 'PowerShell');
+// AC7, AC8: a PowerShell newline ends a statement unless the line ends in | or ,
+table('allow', ['Get-Item C:\\ | Select-Object -First 5' + NL + 'Remove-Item -Recurse -Force .\\build',
+  'Remove-Item -Recurse -Force x' + NL + 'Get-ChildItem C:\\'], 'PowerShell');
+table('deny', ['Get-Item C:\\ |' + NL + 'Remove-Item -Recurse -Force', 'Remove-Item -Recurse -Force x' + NL + 'Remove-Item -Recurse -Force C:\\',
+  'Get-Item C:\\' + NL + '| Remove-Item -Recurse -Force', 'Remove-Item -Force x,' + NL + 'C:\\ -Recurse'], 'PowerShell');
+// AC9: known limit (#75): pipe carry ends at the ; inside a loop body
+table('allow', ['find / -print | while read f; do rm -rf "$f"; done']);
+// Round 2: find's , operator and ( ) groups drop the filter exemption
+table('deny', ['find . -name x , -delete', 'find . -name x , -exec rm -rf {} +', 'find . -name x , -print | xargs rm -rf',
+  "find . '(' -true -o -name x ')' -delete", 'find . "(" -type f -o -name x ")" -delete',
+  "find . '(' -type d -o -name x ')' -exec rm -rf {} +", "find . '(' -type f -o -name x ')' -print | xargs rm -rf"]);
+// Round 2: the filtered . only counts for the stage right before the delete
+table('deny', ['Get-ChildItem . -Recurse -Include *.tmp | Select-Object -ExpandProperty Directory | Remove-Item -Recurse -Force',
+  'Get-ChildItem . -Recurse -Include *.tmp | % Directory | Remove-Item -Recurse -Force'], 'PowerShell');
+table('deny', ["find . -name '*.tmp' | xargs dirname | xargs rm -rf"]);
+// Round 2: match-everything patterns are not filters
+table('deny', ["find . -regex '.+' -delete", "find . -name '[a-z]*' -delete", "find . -name '' -delete", "grep -rl -e foo -e '' . | xargs rm -rf"]);
+// Round 2: bash ${...} with : stays unclean; PowerShell ${env:...} is clean
+table('deny', ['ls / && rm -rf ${PWD:0:1}']);
+table('allow', ['Set-Location ${env:HOME}; Remove-Item -Recurse -Force .\\obj'], 'PowerShell');
+// Round 2: more filter branches
+table('allow', ['find . -iname x -or -name y -delete']);
+table('allow', ['grep -r --files-with-matches foo . | xargs rm -rf']);
+table('allow', ['Get-ChildItem . -Recurse -Include:*.tmp | Remove-Item -Recurse -Force', 'Get-ChildItem . -Recurse -Filter *.tmp | Remove-Item -Recurse -Force',
+  'Get-ChildItem . -Recurse -Filter:*.tmp | Remove-Item -Recurse -Force'], 'PowerShell');
+table('deny', ['find . -not -name x -delete', 'find . -name x -or -delete', 'find . -iname x -o -delete'], );
+table('deny', ['Get-ChildItem . -Recurse -Inc *.tmp | Remove-Item -Recurse -Force'], 'PowerShell');
+// Round 3: isFilterPattern is linear (an unclosed [ is a literal); 500 KB inputs
+const BR = '['.repeat(KB500);
+scanTimed('find -name of 500 KB of [', 'find . -name ' + BR + ' -delete', 'allow');
+scanTimed('find -name of 500 KB of [, quoted', "find . -name '" + BR + "' -delete", 'allow');
+scanTimed('find -name of [a[a... 500 KB', 'find . -name ' + '[a'.repeat(KB500 / 2) + ' -delete', 'allow');
+scanTimed('grep pattern of 500 KB of [', 'grep -rl ' + BR + ' . | xargs rm -rf', 'allow');
+scanTimed('grep -e of 500 KB of [', 'grep -rl -e ' + BR + ' . | xargs rm -rf', 'allow');
+scanTimed('Get-ChildItem -Include of 500 KB of [', 'Get-ChildItem . -Recurse -Include ' + BR + ' | Remove-Item -Recurse -Force', 'allow', 'PowerShell');
+scanTimed('Get-ChildItem -Include: of 500 KB of [', 'Get-ChildItem . -Recurse -Include:' + BR + ' | Remove-Item -Recurse -Force', 'allow', 'PowerShell');
+scanTimed('grep regex pattern of 500 KB of [', 'grep -rl ' + '[a'.repeat(KB500 / 2) + ' . | xargs rm -rf', 'allow');
+table('allow', ["find . -name '[' -delete", "find . -name 'a[b' -delete"]);
+// Round 3: PowerShell leading | keeps a filtered . that a transform stage consumed
+table('deny', [
+  'Get-ChildItem . -Recurse -Include *.tmp' + NL + '| Select-Object -ExpandProperty Directory' + NL + '| Remove-Item -Recurse -Force',
+  'Get-ChildItem . -Recurse -Include *.tmp\r\n| Select-Object -ExpandProperty Directory\r\n| Remove-Item -Recurse -Force',
+  'Get-ChildItem . -Recurse -Include *.tmp | Select-Object -ExpandProperty Directory' + NL + '| Remove-Item -Recurse -Force',
+  'Get-ChildItem . -Recurse -Include *.tmp' + NL + '| Select-Object -ExpandProperty Directory | Remove-Item -Recurse -Force'], 'PowerShell');
+table('allow', ['Get-ChildItem . -Recurse -Include *.tmp' + NL + '| Remove-Item -Recurse -Force',
+  'Get-ChildItem . -Recurse -Include *.tmp' + NL + NL + '| Remove-Item -Recurse -Force'], 'PowerShell');
+// Round 3: an output action before the filter prints every entry
+table('deny', ['find . -print -name x | xargs rm -rf', 'find . -print0 -name x | xargs -0 rm -rf', 'find . -ls -name x | xargs rm -rf',
+  'find . -exec echo {} + -name x | xargs rm -rf', 'find . -print -name x -delete']);
+table('allow', ['find . -name x -print | xargs rm -rf', 'find . -name x -print0 | xargs -0 rm -rf']);
+// Round 3 (minor): match-everything grep / regex patterns, abbreviated --invert-match, a later -L
+table('deny', ["grep -rl 'x*' . | xargs rm -rf", "grep -rlE 'foo|' . | xargs rm -rf", "grep -rl 'foo\\|' . | xargs rm -rf", "find . -regex '.*x*' -delete",
+  'grep -rl --invert foo . | xargs rm -rf', 'grep -rl --inv foo . | xargs rm -rf', 'grep -rl -L foo . | xargs rm -rf', 'grep -rlL foo . | xargs rm -rf',
+  'grep -rl --files-without-match foo . | xargs rm -rf']);
+table('allow', ["grep -rl 'foo.*bar' . | xargs rm -rf", 'grep -L foo -l -r bar . | xargs rm -rf', "find . -regex '.*[.]tmp' -delete"]);
+table('deny', ["find . -regex 'x|' -delete"]);
