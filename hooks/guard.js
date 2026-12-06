@@ -129,6 +129,71 @@ const deny = [
   [R(String.raw`:\(\)\s*\{\s*:\|:&\s*\};:`), 'Fork bomb'],
 ];
 
+// ---- recursive delete scan ------------------------------------------------------------------------------------------
+// `deleteDeny(text, ps)` returns a deny reason or null. It reads the text once, left to right, as a stream of words and does not
+// care where commands start: quotes, commas, `=`, parentheses, braces, redirects, separators and backticks are only word breaks,
+// so words inside quotes, subshells and substitutions are seen. A delete word (rm, rd, rmdir, Remove-Item) opens a "run" for its
+// kind; every later word marks the run recursive, force or target; a complete run denies. No regex runs in the loop.
+const DELETE_KINDS = {
+  rm: 'Recursive force delete of a root, home or wildcard path',
+  rd: 'Recursive delete of a drive root',
+  ri: 'Recursive force Remove-Item of a root, home or wildcard path',
+};
+const TARGETS = new Set(['/', '/*', '~', '~/', '$home', '*', '.', '..', '$env:userprofile', '$env:homedrive', '/c', '/c/']);
+
+function isBreakChar(c) {
+  const k = c.charCodeAt(0);
+  if (k <= 32) return k === 32 || (k >= 9 && k <= 13);
+  if (k === 0xa0 || k === 0x2028 || k === 0x2029 || k === 0xfeff || k === 0x1680 || k === 0x202f || k === 0x205f || k === 0x3000) return true;
+  if (k >= 0x2000 && k <= 0x200a) return true;
+  if (k >= 0x2018 && k <= 0x201e) return true;
+  return c === '"' || c === "'" || c === ',' || c === '=' || c === ';' || c === '&' || c === '|' || c === '(' || c === ')' ||
+    c === '{' || c === '}' || c === '<' || c === '>' || c === '`';
+}
+
+function deleteKind(w) {
+  let b = w.slice(Math.max(w.lastIndexOf('/'), w.lastIndexOf('\\')) + 1);
+  if (b.length > 15) return null;
+  b = b.toLowerCase();
+  if (b.endsWith('.exe')) b = b.slice(0, -4);
+  return b === 'rm' ? 'rm' : null;
+}
+
+function isTarget(w, noSlash) {
+  if (w.length > 16) return false;
+  const l = w.toLowerCase();
+  if (TARGETS.has(l)) return !(noSlash && l[0] === '/');
+  return (l.length === 2 || (l.length === 3 && (l[2] === '\\' || l[2] === '/'))) && l[1] === ':' && l[0] >= 'a' && l[0] <= 'z';
+}
+
+function deleteDeny(text, ps) {
+  const runs = { rm: null };
+  const onWord = (w) => {
+    const kind = deleteKind(w);
+    if (kind) { if (!runs[kind]) runs[kind] = { rec: false, force: false, target: false }; return null; }
+    const run = runs.rm;
+    if (run) {
+      if (w.length >= 2 && w[0] === '-' && w[1] !== '-') {
+        if (w.includes('r') || w.includes('R')) run.rec = true;
+        if (w.includes('f') || w.includes('F')) run.force = true;
+      } else if (isTarget(w, false)) run.target = true;
+      if (run.rec && run.force && run.target) return 'rm';
+    }
+    return null;
+  };
+  const n = text.length;
+  let ws = -1;
+  for (let i = 0; i <= n; i++) {
+    if (i < n && !isBreakChar(text[i])) { if (ws < 0) ws = i; continue; }
+    if (ws >= 0) {
+      const k = onWord(text.slice(ws, i));
+      ws = -1;
+      if (k) return DELETE_KINDS[k];
+    }
+  }
+  return null;
+}
+
 function respond(decision, reason) {
   process.stdout.write(JSON.stringify({
     hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: decision, permissionDecisionReason: reason },
@@ -138,6 +203,9 @@ function respond(decision, reason) {
 // Deny list first, then ask list. Returns [decision, reason] or null.
 function decide(text, ps) {
   for (const [re, why] of deny) if (re.test(text)) return ['deny', `Blocked by guard hook: ${why}. If you really mean it, run it yourself.`];
+  let del;
+  try { del = deleteDeny(text, ps); } catch { del = DELETE_KINDS.rm; } // fail closed: a crash must not mean "no decision"
+  if (del) return ['deny', `Blocked by guard hook: ${del}. If you really mean it, run it yourself.`];
   const why = gitAsk(text, ps);
   if (why) return ['ask', `Guard hook: ${why}.`];
   return null;

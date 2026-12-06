@@ -318,3 +318,11 @@ table('ask', [
 ], 'PowerShell');
 table('ask', ['git -C $(cd $(dirname $0) && pwd) reset --hard']);
 table('allow', ['git -C $(Join-Path (Get-Location) repo) status'], 'PowerShell');
+
+// ---- #20 task 1: subshell, quoted and prefixed recursive force rm of a root (AC1, AC2, AC4, AC6)
+table('deny', [
+  '(rm -rf /)', 'rm --no-preserve-root -rf /', '"rm" -rf /', "'rm' -rf /",
+  '$(rm -rf /)', '`rm -rf /`', '(rm -rf /*)', '(rm -rf ~)', '(rm -rf $HOME)', 'echo ok && (rm -rf /)', 'bash -c "(rm -rf /)"',
+  '"rm" -fr ~', "'rm' -r -f $HOME", '"/bin/rm" -rf /', '("rm" -rf /)',
+  'sudo rm --no-preserve-root -rf /', 'env rm -r --no-preserve-root -f /', 'command "rm" -rf /', 'sudo "rm" -rf ~', '(sudo rm -rf /)',
+]);
