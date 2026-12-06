@@ -1,0 +1,4 @@
+issue: #75   lane: L   branch: 75-guard-delete-rest   base: 6557b97b21d55028d447a7cb880763e832b13ce2
+worktree: /c/Users/Kontrabastian/Documents/projects/claude-config/.claude/worktrees/75-guard-delete-rest
+log:
+- 2026-12-06 started
