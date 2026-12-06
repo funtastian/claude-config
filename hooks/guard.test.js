@@ -281,3 +281,23 @@ table('ask', ['git' + ' -C .'.repeat(13) + ' reset --hard'], 'PowerShell');
 table('allow', [
   'git' + ' --no-pager'.repeat(12) + ' log', 'git' + ' -C a'.repeat(5) + ' status', 'git -C ' + '"a"b'.repeat(20) + ' log',
 ]);
+
+// ---- #19 round 4: git option scan is one linear pass; hostile option values answer fast (each < 2 s)
+const timedRun = (name, command, expected, toolName = 'Bash') => test(`git scan timing ${name} is ${expected} within 2 s`, () => {
+  const t0 = Date.now();
+  const r = spawnSync(process.execPath, [GUARD], { input: JSON.stringify({ tool_name: toolName, tool_input: { command } }), encoding: 'utf8', timeout: 10000 });
+  const ms = Date.now() - t0;
+  assert.ok(ms < 2000, `took ${ms} ms`);
+  assert.strictEqual(decisionOf(r), expected);
+});
+for (const n of [40, 400, 4000]) {
+  const hard = ' reset --hard';
+  timedRun(`-C + ${n} backticks`, 'git -C ' + '`'.repeat(n) + hard, 'ask');
+  timedRun(`-C + ${n} backslashes`, 'git -C ' + '\\'.repeat(n) + hard, 'ask');
+  timedRun(`-C + ${n} double quotes`, 'git -C ' + '"'.repeat(n) + hard, 'ask');
+  timedRun(`-C + ${n} "$("`, 'git -C ' + '$('.repeat(n) + hard, 'ask');
+  timedRun(`-C + ${n} mixed`, 'git -C ' + '`\\"$('.repeat(n / 4) + hard, 'ask');
+}
+timedRun('140 KB of "git -a "', 'git -a '.repeat(20000), 'ask');
+timedRun('five lines of a`\ words then reset --hard', ('git -C ' + 'a`\\'.repeat(30) + ' status\n').repeat(5) + 'git reset --hard', 'ask');
+timedRun('500 KB of backticks then reset --hard', 'git -C ' + '`'.repeat(KB500 / 2) + ' reset --hard', 'ask');
