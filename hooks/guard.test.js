@@ -467,7 +467,7 @@ table('deny', ['docker rm -f web; cp -r conf .']);
 
 // ==== #72 delete-scan gaps (own block: find, pipeline carry, ri/del/erase, dashes, ${HOME}, drive roots, dd) ====
 // AC1, AC3: find -delete
-table('deny', ['find / -delete', 'find ~ -delete', 'find $HOME -type d -delete', 'find /* -delete', 'find . -delete', "find . -name '*.tmp' -delete"]);
+table('deny', ['find / -delete', 'find ~ -delete', 'find $HOME -type d -delete', 'find /* -delete', 'find . -delete']);
 table('allow', ['find build -delete', "find ./build -name '*.o' -delete", "find / -name '*.log' -print"]);
 // AC2, AC3: find -exec rm and pipeline carry into xargs rm
 table('deny', [
@@ -643,3 +643,40 @@ table('deny', ['dd' + NL + 'of=/dev/sda', 'DD if=/dev/zero OF=/dev/sda', 'dd if=
   table('allow', ['git reset HEAD~1', 'git reset --soft HEAD~1', 'git reset --mixed HEAD~1']);
   table('ask', ['git reset --hard HEAD~1']);
 }
+
+// ==== #73 delete-scan over-blocking (own block) ====
+// AC1, AC4, AC5: find -exec rm with a name filter on .
+table('allow', ['find . -name __pycache__ -exec rm -rf {} +']);
+table('deny', ['find . -exec rm -rf {} +', 'find ~ -name __pycache__ -exec rm -rf {} +']);
+// AC3: find -delete judged with the filter at the moment -delete is read
+// Moved from deny (#72) to allow: the name filter picks files inside the current folder and the folder itself is not wiped.
+table('allow', ["find . -name '*.tmp' -delete", "find ./src -name '*.pyc' -delete", 'find . -name x -delete -o -print']);
+table('deny', ['find . -delete', 'find . -type f -delete', "find . -name '*' -delete", "find / -name '*.bak' -delete", "find .. -name '*.bak' -delete",
+  'find . -delete -name x', 'find . -name x -o -delete', 'find . -name x ! -name y -delete', 'find . -name x -printf . -delete']);
+// AC1: pipe carry from a filtered find stage
+table('allow', ['find . -name "*.bak" | xargs rm -rf']);
+table('deny', ['find . | xargs rm -rf', 'echo . | xargs rm -rf', 'find $HOME -name "*.bak" | xargs rm -rf',
+  'find . -name x -printf . | xargs rm -rf']);
+// AC1: grep -l stage
+table('allow', ['grep -rl foo . | xargs rm -rf']);
+table('deny', ['grep -rl foo / | xargs rm -rf', 'grep -rl foo ~ | xargs rm -rf', 'grep -r foo . | xargs rm -rf', 'grep -rlv foo . | xargs rm -rf']);
+// AC1: Get-ChildItem stage (PowerShell)
+table('allow', ['Get-ChildItem . -Recurse -Include *.tmp | Remove-Item -Recurse -Force'], 'PowerShell');
+table('deny', ['Get-ChildItem . | Remove-Item -Recurse -Force', 'Get-ChildItem C:\\ -Recurse -Include *.tmp | Remove-Item -Recurse -Force',
+  'Get-ChildItem $HOME -Recurse -Include *.tmp | Remove-Item -Recurse -Force', 'Get-ChildItem . -Include * | Remove-Item -Recurse -Force'], 'PowerShell');
+// AC2, AC6: grouping characters inside quotes are literal
+table('allow', ['git add . && git commit -m "wip (temp)" && rm -rf build']);
+table('deny', ['git add . && git commit -m "wip (temp)" && rm -rf /', '(echo /) | xargs rm -rf', 'echo $(echo /) | xargs rm -rf']);
+// AC2, AC6: a trailing comment is clean
+table('allow', ['tar -czf out.tgz . && rm -rf build # done']);
+table('deny', ['tar -czf out.tgz . && rm -rf ~ # done', 'echo "/" | xargs rm -rf # x']);
+// AC2, AC6: simple ${NAME}
+table('allow', ['Set-Location ${HOME}; Remove-Item -Recurse -Force .\\obj'], 'PowerShell');
+table('deny', ['Set-Location ${HOME}; Remove-Item -Recurse -Force C:\\'], 'PowerShell');
+// AC7, AC8: a PowerShell newline ends a statement unless the line ends in | or ,
+table('allow', ['Get-Item C:\\ | Select-Object -First 5' + NL + 'Remove-Item -Recurse -Force .\\build',
+  'Remove-Item -Recurse -Force x' + NL + 'Get-ChildItem C:\\'], 'PowerShell');
+table('deny', ['Get-Item C:\\ |' + NL + 'Remove-Item -Recurse -Force', 'Remove-Item -Recurse -Force x' + NL + 'Remove-Item -Recurse -Force C:\\',
+  'Get-Item C:\\' + NL + '| Remove-Item -Recurse -Force', 'Remove-Item -Force x,' + NL + 'C:\\ -Recurse'], 'PowerShell');
+// AC9: known limit (#75): pipe carry ends at the ; inside a loop body
+table('allow', ['find / -print | while read f; do rm -rf "$f"; done']);
