@@ -943,6 +943,12 @@ scanTimed('grep -e with a long space run', "grep -rl -e" + ' '.repeat(KB500) + "
       'Start-Process cmd -ArgumentList "/c del /s /q C:\\*.*"'], tool);
   }
   table('allow', ['cmd /c del /s /q C:\\temp\\*.*', 'cmd /c del /q C:\\*.*'], 'PowerShell');
+  // a bare del run closes at a separator
+  table('allow', ['del foo.txt; cmd /c dir /s C:\\', 'del foo.txt; xcopy /s src C:\\', 'del /s foo.txt; Get-ChildItem C:\\'], 'PowerShell');
+  // for-loop inside a quoted shell call
+  table('deny', ['bash -c \'for f in /*; do rm -rf "$f"; done\'', 'bash -c \'for f in ~/*; do rm -rf "$f"; done\'',
+    'wsl bash -c \'for f in /*; do rm -rf "$f"; done\'']);
+  table('allow', ['bash -c \'for f in build/*; do rm -rf "$f"; done\'', 'bash -c \'for f in /*; do echo "$f"; done\'']);
   // AC10: timing (500 KB) for each new check
   scanTimed('children glob repeated, harmless', 'rm -rf ~/tmp/* '.repeat(KB500 / 15), 'allow');
   scanTimed('children glob repeated, ending in a home glob', 'rm -rf ~/tmp/* '.repeat(KB500 / 15) + 'rm -rf ~/*', 'deny');

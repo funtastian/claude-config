@@ -777,7 +777,8 @@ function deleteDeny(text, ps) {
         if (!runs[k]) runs[k] = { rec: false, force: false, target: false, bare };
         else if (!bare) runs[k].bare = false;
         // Pipeline carry (in unclean text: any earlier target) and find-run carry hand a target to the delete word.
-        if ((k === 'rm' || k === 'ri') && (pipeTarget || loopDepth > 0 || (!clean && stageReaches(stage)))) runs[k].target = true;
+        if ((k === 'rm' || k === 'ri') && (pipeTarget || loopDepth > 0 || (!clean && stageReaches(stage)) ||
+          (quote !== null && stage.forList && stageReaches(stage)))) runs[k].target = true;
         if (k === 'rm' && runs.find && findReaches(runs.find)) runs.rm.target = true;
       }
       return null;
@@ -828,6 +829,8 @@ function deleteDeny(text, ps) {
           const wasAfter = afterKw;
           afterKw = wasCmd && !cmdPos && (lw === 'do' || lw === 'then' || lw === 'else');
           if (lw === 'for' && ((wasCmd && !cmdPos) || wasAfter)) stage.forList = true; // its list words mark stage.hard / stage.dot
+        } else if (clean && quote !== null && !ps && w.toLowerCase() === 'for') {
+          stage.forList = true; // a quoted shell call (`bash -c '...'`) is one stage: separators inside it are not read
         }
         if (wasCmd && clean && quote === null && !ps) {
           const lw = w.toLowerCase();
@@ -898,6 +901,7 @@ function deleteDeny(text, ps) {
       cmdPos = true; gitOpts = false; optValue = false; valueEnd = -1;
       if (runs.rm && runs.rm.bare) runs.rm = null;
       if (runs.ri && runs.ri.bare) runs.ri = null;
+      if (runs.cdel && runs.cdel.bare) runs.cdel = null;
       if (c === '\n') { if (runs.rd && runs.rd.bare) runs.rd = null; runs.rdx = null; }
       else if (c !== ';' && (!runs.rd || runs.rd.bare)) {
         // A cmd `rd /s` that crosses & or | keeps denying a drive root later on the line (crossed run).

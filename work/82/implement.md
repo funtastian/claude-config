@@ -11,10 +11,15 @@ The guard's delete scan now treats children globs (`~/*`, `$HOME/.*`, `./*`, `/.
 - 500 KB timing rows for each new check (all under 210 ms).
 
 ## Verification
-node --test hooks/guard.test.js → 1103 pass, 0 fail (baseline 1019 pass; 84 new rows)
+node --test hooks/ → 1132 tests, 1131 pass, 0 fail, 1 skipped (pre-existing)
 
 ## Deviations
-none. No existing row changed its decision (all 1019 earlier rows still pass, none edited).
+none after round 2 (round 1 had skipped design task 8's separator close for a bare `cdel` run; fixed). No existing row changed its decision.
+
+## Review round 2
+- [Important] bare `cdel` run never closed at a separator -> fixed (reset next to rm / ri in guard.js; PowerShell allow rows added).
+- [Important] quoted for-loop (`bash -c`, `wsl bash -c`) slipped past -> fixed (a `for` word inside quotes in clean non-ps text sets stage.forList; rm / ri in the same quoted stage takes the target when the stage reaches; deny rows for `/*`, `~/*`, wsl form; allow rows for `build/*` and echo body).
+- Minor Deviations line -> corrected.
 
 ## Knowledge candidates
 - Children glob, Wildcard-only part, Loop carry, cdel run: as defined in design.md (seen: hooks/guard.js `childrenBase`, `isWildcardOnly`, `loopArmed`, `cdel`).
