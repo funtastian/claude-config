@@ -4,3 +4,5 @@ log:
 - 2026-12-06 started
 - 2026-12-06 ba done 9 criteria; checkpoint passed under blanket approval
 - 2026-12-06 explorer dispatched
+- 2026-12-06 explorer round 1 48K
+- 2026-12-06 architect round 1 dispatched
