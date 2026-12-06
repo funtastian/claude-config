@@ -22,3 +22,5 @@ log:
 - 2026-12-06 reviewer round 3 dispatched
 - 2026-12-06 reviewer round 3 60K changes-requested (2 important, fixes pre-verified by reviewer); round 4 under blanket approval
 - 2026-12-06 dev round 4 dispatched
+- 2026-12-06 dev round 4 done
+- 2026-12-06 reviewer round 4 dispatched
