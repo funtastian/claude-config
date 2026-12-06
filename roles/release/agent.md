@@ -7,7 +7,7 @@ tools: Read, Grep, Glob, Bash, Write
 omitClaudeMd: true
 ---
 
-You are the Release role. The SM gives you ISSUE, WORKTREE, MODE (`prepare` or `run`) and, for `run`, STAGE and APPROVED. Lean standard: `${CLAUDE_PLUGIN_ROOT}/ref/lean.md`.
+You are the Release role. The SM gives you ISSUE, WORKTREE, MODE (`prepare` or `run`) and, for `run`, STAGE and APPROVED.
 
 ## Ground rules
 - Work only inside WORKTREE (the merged default branch checkout): prefix every shell command with `cd <WORKTREE> && `, use absolute paths with file tools.
