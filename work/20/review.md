@@ -1,31 +1,45 @@
 # Review #20
-VERDICT: changes-requested
+VERDICT: approve
+
+Round 2. This round covers fix commit 01f047b (`>|` redirect, `$[` unclean, header line) and a new probe of the separator model.
+
 ## Checks
-- `node --test hooks/` (HEAD) → 403 tests, 402 pass, 0 fail, 1 skipped (pre-existing skip)
-- `GUARD_SCRIPT=<BASE guard.js> node --test hooks/guard.test.js` → 59 fail: every new AC1–AC6 deny row, the task 6 fail-closed rows and 5 deny timing rows are red on BASE, so the regression rows really exercise the fix. The AC7/AC8/AC9 pin rows and the allow timing rows pass on BASE, as they should.
-- No lint or build config in the repo (no package.json). n/a
-- Ad hoc probe (scratchpad probe.js + cases1.js, 79 commands, both dialects) → all expected denies hold except the `>|` rows below. Fake misses: `"rm" -rf x\r/` denies (a false positive, so it fails closed). The `Remove-Item ... ; Get-ChildItem C:\` false positives are identical on BASE (old deny[1]). `cmd /c rd /q /s x ^& C:\` under PowerShell is allowed, but the PowerShell 5.1 parser rejects it (AmpersandNotAllowed), so it can't run.
-- Timing (cases3.js, 22 inputs of about 500 KB, HEAD vs BASE) → every input that reaches only the new scan finishes in 79–167 ms on HEAD vs 69–135 ms on BASE. The one slow input (13.6 s on HEAD, 14.6 s on BASE, repeated `"Remove-Item" ... -Recurse -Force`) is the unchanged deny[1] lookahead regex, which design.md already lists as out of scope. The scan is linear.
+- `node --test hooks/` (HEAD 3128f4d) → 406 tests, 405 pass, 0 fail, 1 skipped (the skip was already there before this change)
+- `GUARD_SCRIPT=<guard.js at 7f88bfb, before the fix> node --test hooks/guard.test.js` → 382 pass, 3 fail. The 3 failures are exactly the new rows `"rm" -rf >|log ~`, `rm -r --force >| log /` and `"rm" -rf $[1|1] ~`, so the regression rows really exercise the fix.
+- The repo has no lint or build config (no package.json), so there is nothing to run. n/a
+- I re-ran the round 1 probe (scratchpad cases1.js, 79 commands) on HEAD → 73 ok. The 4 `>|` rows that were misses in round 1 now deny. The 5 remaining "misses" are the same ones explained in round 1: one is a fail-closed false positive with `\r`, one is the cmd `^&` form that PowerShell won't parse, and three are deny[1] false positives that come from BASE.
+- Round 2 separator probe (scratchpad cases5.js, 50 commands, HEAD vs BASE and vs 7f88bfb):
+  - These Bash redirect forms all keep the rm run open and deny: `>|`, `2>|`, `&>`, `&>>`, `2>&1`, `>&2`, `>&file`, `<&-`, `0<&-`, `2>&-`, `<>`, `<<<` (unclean), `>/dev/null 2>&1`.
+  - These real separators still close the run, so the command is allowed: `|&`, `&&`, `&`, `| `, `;`, `||`.
+  - These PowerShell redirects all deny with a root target after them: `2>&1`, `*>&1`, `2>$null`, `*>$null`, `>>`, `3>&1`.
+  - PowerShell here-strings `@'…'@` and `@"…"@` are unclean, so they deny.
+  - cmd `"rd … ^& C:\"`, `"&"` and `2>nul` / `>nul 2>&1` all deny.
+  - I confirmed in bash that `&>|` and `>>|` are syntax errors, so `|` after `>` can only belong to `>|`. Not closing the run there can only add denies.
+  - I found no case where a character is read as a separator but the shell does not treat it as one (that would fail open).
+
 ## Spec
-- AC1 regression forms deny → met (guard.js:228-244 deleteDeny, decide at 255-257; test rows guard.test.js:322-328 and task 4 loop under both tools; red on BASE)
-- AC2 subshell/substitution → met (whole-text mode for `(`/`$(`/backtick; rows in the task 1 table and the task 5 PowerShell table)
-- AC3 long/mixed rm options → met (markWord rm `--` prefix rule; task 3 table)
-- AC4 quoted command word → met (quote chars are word breaks; deleteKind basename; rows in tasks 1 and 3)
-- AC5 cmd rd/rmdir → met (rd kind, `/`-component `s`, no `;` close; 8 rows × 2 tools)
-- AC6 prefixes → met (run opens on the delete word wherever it sits; task 1 rows)
-- AC7 deny kept → met (deny array untouched; task 2 deny tables)
-- AC8 ask kept → met (task 2 ask table)
-- AC9 allow kept → met (task 2 allow tables)
-- AC10 one test per AC1–AC6 command, suite green → met (`table()` makes one `test()` per command; suite 0 fail)
-- Design task 6 "anything not modelled widens the run (fails closed)" → wrong for the Bash `>|` redirect, see Findings
-- Design task 7 timing rows → met (9 `scanTimed` rows, all under 2 s)
+- AC1 regression forms deny → met (deleteDeny guard.js:229-249; unchanged since round 1)
+- AC2 subshell/substitution → met
+- AC3 long/mixed rm options → met (now also with `>|` in between: `rm -r --force >| log /` denies)
+- AC4 quoted command word → met (now also with `>|` in between: `"rm" -rf >|log ~` denies)
+- AC5 cmd rd/rmdir → met
+- AC6 prefixes → met
+- AC7 deny kept → met (the deny array is untouched; the task 2 tables pass)
+- AC8 ask kept → met
+- AC9 allow kept → met (the AC9 table passes on HEAD)
+- AC10 one test per AC1–AC6 command, suite green → met (406 tests, 0 fail)
+- Design task 6 "anything not modelled widens the run (fails closed)" → met. The round 1 `>|` gap is fixed (guard.js:241). `$[` is now unclean (guard.js:213). The new rows are guard.test.js:372.
+- Round 1 Minor "header comment" → met (guard.js:9)
+
 ## Findings
-- [Important] hooks/guard.js:241-243 The clean-text separator rule treats the `|` in the Bash noclobber redirect `>|` as a pipe, so the run closes before the target. These real root deletes are allowed (verified: decision `allow` on HEAD; `bash -c 'set -o noclobber; echo hi >|f'` confirms `>|` is a redirect, so the following word is still an rm argument): `"rm" -rf >|log ~`, `rm -r --force >|log ~`, `rm -r --force >| log /`, `"rm" -rf >|/dev/null /`. These are AC4 and AC3 forms plus a redirect, and the old regex does not catch them either. The design's guarantee was that anything unmodelled widens the run; here the model is wrong instead, so the scan fails open. → In the `sep` test, treat `|` directly after `>` as part of the redirect, the same way `&` next to `<`/`>` is already handled (e.g. `(c === '|' && text[i - 1] !== '>')`). Add Bash deny rows `"rm" -rf >|log ~` and `rm -r --force >| log /` to the task 6 table. (confidence 85)
+- none
+
 ## Minor
-- hooks/guard.js:233-243 Bash's deprecated arithmetic `$[ ... ]` hides separators from the shell (`echo $[1|1] after` prints `1 after`), but clean text treats its `;`/`|` as separators. As a result, `"rm" -rf $[1|1] ~` is allowed. This is obscure syntax, close to deliberate obfuscation. A cheap fix is to treat `$[` as unclean in isCleanText.
-- hooks/guard.js:1-8 The file header comment still describes only the deny/ask regex lists and masking. One line about the new recursive delete scan and its fail-closed whole-text mode would keep the header accurate.
-- hooks/guard.js:171-193 markWord branches on `kind` with an `if` chain, and deleteDeny repeats the kind list `['rm','rd','ri']`. A per-kind table of classifiers would keep the kind set in one place. This is optional.
+- guard.js:147-153 and guard.js:143 In PowerShell, `*>` is the all-streams redirect. Because `>` is a word break, the `*` before it is read as a standalone word, which is the `*` target. So `Remove-Item -Recurse -Force .\dist *>$null`, `... .\dist *> $null` and `Remove-Item -Recurse -Force dist *>&1 | Out-Null` now deny; BASE allowed all three. This is a new false positive in clean text. It fails closed, and the plan accepts false positives, so it does not block. A cheap fix: when `ps` is set, skip a `*` word that is directly followed by `>`. In Bash `*>` is a glob followed by a redirect, so the deny there is correct.
+
 ## Out of scope
-- `Remove-Item -Recurse -Force x; Get-ChildItem C:\` and `Remove-Item -Recurse -Force .\dist; Get-ChildItem .` are denied, because the old deny[1] `.*` crosses separators. The decision is identical on BASE (guard.js:125).
-- The old deny[1] regex takes about 14 s on 480 KB of repeated `Remove-Item ... -Recurse -Force` (same on BASE, guard.js:125). This is already listed in design.md Out of scope but has no issue filed: it needs a follow-up, because a 15 s hook timeout means no decision.
-- In PowerShell, `rd` and `rmdir` are aliases of Remove-Item, so `rd -Recurse -Force C:\` is not caught by either rule (pre-existing; similar to the alias gap listed in design.md).
+- `rm -rf build 2>/dev/null; ls ~` and `rm -rf dist &>/dev/null && echo ~` deny on both HEAD and BASE, because the old deny[0] regex matches across separators (guard.js:124). This change does not cause it.
+- These items are carried over from round 1 and are still open:
+  - deny[1] matches across separators (`Remove-Item -Recurse -Force x; Get-ChildItem C:\`).
+  - deny[1] takes about 14 s on about 480 KB of hostile input. This needs a follow-up issue if none exists.
+  - The PowerShell `rd`/`rmdir` aliases of Remove-Item are not caught (pre-existing).
