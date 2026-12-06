@@ -6,3 +6,4 @@ log:
 - 2026-12-06 explorer done; architect dispatched
 - 2026-12-06 architect done (tasks mode, 5 tasks, 10/10); dev round 1 dispatched
 - 2026-12-06 dev round 1; tester dispatched (dev HEAD 2bfbd44)
+- 2026-12-06 tester pass 10/10; reviewer dispatched
