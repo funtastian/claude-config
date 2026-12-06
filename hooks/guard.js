@@ -49,7 +49,7 @@ const shortLetters = (w) => { const m = /^-([a-zA-Z]*)/.exec(w); return w[1] !==
 // A clean force token: one whitespace char, then `--force` or `-` + letters other than f/F + f/F (a short group holding f).
 const CLEAN_FORCE_TOKEN = /\s(?:--force|-[a-eg-zA-EG-Z]*[fF])/y;
 // Same for checkout, plus the whole-word quoted forms ("-f", '-f', "--force", '--force') ending at whitespace, a separator or the end.
-const CHECKOUT_FORCE_TOKEN = /\s(?:--force|-[a-eg-zA-EG-Z]*[fF]|"-f"(?![^\s;&|()<>])|'-f'(?![^\s;&|()<>])|"--force"(?![^\s;&|()<>])|'--force'(?![^\s;&|()<>]))/y;
+const CHECKOUT_FORCE_TOKEN = /\s(?:--force|-[a-eg-zA-EG-Z]*[fF]|(?:"-f"|'-f'|"--force"|'--force')(?![^\s;&|()<>]))/y;
 // Start index of the last force token in the text, or -1 (scanned right to left, once per text, cached in ctx).
 function lastTokenIn(text, token) {
   for (let p = text.length - 1; p >= 0; p--) {
@@ -57,6 +57,28 @@ function lastTokenIn(text, token) {
     if (token.test(text)) return p;
   }
   return -1;
+}
+// For checkout: per position, the nearest force token start at or after it, and the nearest end of the arguments (an unquoted newline,
+// `;`, `&`, `|`, `<`, `>`, or a `#` after whitespace). Built once per text in two linear passes; an unterminated quote hides the
+// separators after it (fails closed).
+function buildCheckoutIndex(text) {
+  const n = text.length;
+  const hidden = new Uint8Array(n);
+  let q = '';
+  for (let p = 0; p < n; p++) {
+    const c = text[p];
+    if (q) { hidden[p] = 1; if (c === q) q = ''; } else if (c === '"' || c === "'") { q = c; hidden[p] = 1; }
+  }
+  const nextForce = new Int32Array(n + 1).fill(-1);
+  const nextTerm = new Int32Array(n + 1).fill(n);
+  for (let p = n - 1; p >= 0; p--) {
+    CHECKOUT_FORCE_TOKEN.lastIndex = p;
+    nextForce[p] = CHECKOUT_FORCE_TOKEN.test(text) ? p : nextForce[p + 1];
+    const c = text[p];
+    const term = !hidden[p] && (c === '\n' || c === '\r' || c === ';' || c === '&' || c === '|' || c === '<' || c === '>' || (c === '#' && (p === 0 || /\s/.test(text[p - 1]))));
+    nextTerm[p] = term ? p : nextTerm[p + 1];
+  }
+  return { nextForce, nextTerm };
 }
 function cleanForces(text, i, ctx) {
   for (let k = 0; k < MAX_GIT_OPTIONS; k++) {
@@ -77,7 +99,10 @@ function cleanForces(text, i, ctx) {
 const quotedForceWord = (w) => w === '"-f"' || w === "'-f'" || w === '"--force"' || w === "'--force'";
 function checkoutDiscards(text, i, ctx) {
   let commits = 0;
+  let branchValue = false;
+  let words = 0; // non-option words read so far (a -b value counts)
   for (let k = 0; k < MAX_GIT_OPTIONS; k++) {
+    const prev = i;
     const r = nextWord(text, i);
     if (!r) return false;
     const w = text.slice(r[0], r[1]);
@@ -86,8 +111,16 @@ function checkoutDiscards(text, i, ctx) {
     if (quotedForceWord(w)) return true;
     if (w[0] === '-') {
       if (forceWord(w, 'b') || w === '--pathspec-from-file' || w.startsWith('--pathspec-from-file=')) return true;
-    // git reads options after paths too: a force token anywhere later in the text asks (fail closed).
-    } else if (++commits > 1) return ctx.lastCheckoutForce() > r[0];
+      // -b / -B / --orphan take the new branch name as the next word (not a commit or path).
+      const l = shortLetters(w);
+      if (w === '--orphan' || (l !== null && /[bB]$/.test(l))) branchValue = true;
+    } else if (words > 0 && (text[r[0]] === '#' || /[\n\r]/.test(text.slice(prev, r[0])))) return false; // a later line: another command
+    else if (branchValue) { branchValue = false; words++; }
+    else if (text[i] === '<' || text[i] === '>') continue; // a redirection fd (`2>&1`), not an argument
+    else if (words++, ++commits > 1) {
+      // git reads options after paths too: a later force token in checkout's own arguments asks (fail closed).
+      return ctx.checkoutForceIn(r[0]);
+    }
   }
   return true;
 }
@@ -299,8 +332,13 @@ function gitScan(text, ps) {
   let forceAhead = null;
   let mainAhead = null;
   let cleanForceAt = null;
-  let checkoutForceAt = null;
-  const ctx = { ps, lastCleanForce: () => (cleanForceAt ??= lastTokenIn(text, CLEAN_FORCE_TOKEN)), lastCheckoutForce: () => (checkoutForceAt ??= lastTokenIn(text, CHECKOUT_FORCE_TOKEN)) };
+  let checkoutIdx = null;
+  const ctx = {
+    ps,
+    lastCleanForce: () => (cleanForceAt ??= lastTokenIn(text, CLEAN_FORCE_TOKEN)),
+    // Is there a force token between position p and the end of checkout's arguments?
+    checkoutForceIn: (p) => { const x = (checkoutIdx ??= buildCheckoutIndex(text)); const f = x.nextForce[p]; return f !== -1 && f < x.nextTerm[p]; },
+  };
   const rules = [
     [/push\b/iy, 'Force push rewrites remote history (use --force-with-lease if you must)', false, (p) => (forceAhead ??= aheadTable(text, FORCE_TOKEN))[p + 4] === 1],
     [/push\b/iy, 'Pushing directly to main/master', false, (p) => (mainAhead ??= aheadTable(text, MAIN_TOKEN))[p + 4] === 1],

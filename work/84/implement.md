@@ -24,3 +24,8 @@ none (`lastCleanForceIn` generalised to `lastTokenIn`, clean behavior unchanged)
 - `git checkout <commit> <path>` without `--` and without a force flag still gives no decision (hooks/guard.js checkoutDiscards).
 - Quoted option words in other git rules (`git clean "-f"`, `git reset "--hard"`, restore, stash, switch `--discard-changes`).
 - Posting the -C/-B no-rule decision on issue #84 is the SM's step: no rule, the reflog keeps the old tip and the working tree is untouched; a force flag still asks.
+
+## Review round 2
+- [Important] everyday checkouts asked when other commands/redirections with f-flags followed → fixed: a second word counts only if it is on the same line, not a `#` comment, not a redirection fd, and not the value of `-b`/`-B`/`--orphan`; the later-force lookup stops at the end of checkout's own arguments (unquoted newline, `;`, `&`, `|`, `<`, `>`, `#`; an unterminated quote hides separators, fails closed). Option words across a newline are still read (`git checkout main` + LF + `-f` asks). Allow rows for the review's 7 commands plus `;`/`&&` after paths, ask rows for `git checkout a b -f`, `a.js "x;y" -f`, `-f 2>&1`, `-b feat origin/main a.js -f`, both tools. Index is two linear passes, cached per scan.
+- [Minor] quoted-alternative regex merged → fixed.
+Verification (round 2): `node --test hooks/` → 1060 pass, 0 fail, 1 skipped.

@@ -881,6 +881,18 @@ scanTimed('grep -e with a long space run', "grep -rl -e" + ' '.repeat(KB500) + "
     // -C / -B: no rule (the reflog keeps the old tip, the working tree is untouched); everyday commands stay quiet
     table('allow', ['git switch -C feature', 'git switch -C feature origin/main', 'git checkout -B feature', 'git checkout -B feature HEAD~1'], tool);
     table('allow', ['git checkout main', 'git checkout -b fix-login', 'git checkout -q main', 'git checkout "main"', 'git switch main', 'git switch -c feature', 'git switch "main"'], tool);
+    // everyday checkouts followed by other commands or redirections with f-flags stay quiet (the later words are not checkout's own arguments)
+    table('allow', [
+      'git checkout main 2>&1 | Select-Object -First 5',
+      'git checkout main\ngit log --oneline | Select-Object -First 5',
+      'git checkout -b feat\nGet-ChildItem -File',
+      'git checkout main 2>&1 && curl -fsSL https://example.com -o x',
+      'git checkout main\nrm -rf dist',
+      'git checkout -b fix-x\ngit add -A\ngit commit -m "guard: ask on -f after paths"',
+      'git checkout -b feat origin/main && npm test -- --forceExit',
+    ], tool);
+    table('allow', ['git checkout main a.js ; curl -fsSL x', 'git checkout main a.js && rm -rf dist'], tool);
+    asks(['git checkout a b -f', 'git checkout main a.js "x;y" -f', 'git checkout main a.js -f 2>&1','git checkout main\n-f', 'git checkout -b feat origin/main a.js -f']);
     // linear on hostile input
     timedRun('84 checkout a b repeated + -f', rep84('git checkout a b ') + '-f', 'ask', tool, LC84);
     timedRun('84 checkout a b repeated + "-f"', rep84('git checkout a b ') + '"-f"', 'ask', tool, LC84);
