@@ -6,7 +6,7 @@
 // Text that only *mentions* a dangerous pattern (quoted arguments and heredoc bodies of print/search commands) is masked out
 // before matching, but only when every command in the call is such a text command. An error while masking means the
 // original command text is judged (fail closed); it never turns into a pass-through.
-// Recursive deletes (rm, rd/rmdir, Remove-Item and its aliases ri/del/erase, find -delete, and rm/Remove-Item fed by an earlier pipeline stage or find run) of a root, home or wildcard target are found only by a word scan (deleteDeny, no regex); text the scan cannot model is scanned as a whole (fails closed).
+// Recursive deletes (rm, rd/rmdir, Remove-Item and its aliases ri/del/erase, find -delete, cmd del /s of a drive root, Bash for / piped while loops with a target list, and rm/Remove-Item fed by an earlier pipeline stage or find run) of a root, home or wildcard target are found only by a word scan (deleteDeny, no regex); text the scan cannot model is scanned as a whole (fails closed).
 
 const R = (s) => new RegExp(s, 'i'); // PowerShell -match is case-insensitive
 
@@ -461,17 +461,19 @@ const deny = [
 // `deleteDeny(text, ps)` returns a deny reason or null. It reads the text once, left to right, as a stream of words and does not
 // care where commands start: quotes, commas, `=`, parentheses, braces, redirects, separators and backticks are only word breaks,
 // so words inside quotes, subshells and substitutions are seen. A delete word (rm, rd, rmdir, Remove-Item, ri, del, erase, find) opens a "run" for its
-// kind; every later word marks the run recursive, force or target; a complete run denies. Pipeline carry: an rm/ri delete word takes a target named earlier in the same | pipeline (in unclean text: anywhere earlier); a find run with a target hands it to an rm inside it (-exec rm). A . that a filter narrows (a filtered bare find run, or a find / grep -l / Get-ChildItem -Include stage) is not handed on. Only tiny regexes on bounded strings run in the loop.
+// kind; every later word marks the run recursive, force or target; a complete run denies. Pipeline carry: an rm/ri delete word takes a target named earlier in the same | pipeline (in unclean text: anywhere earlier); a find run with a target hands it to an rm inside it (-exec rm). A Bash loop (a piped while, or a for whose list holds a target) hands its target to every rm in its body. A cmd del / erase run with /s completes on a drive root. A . that a filter narrows (a filtered bare find run, or a find / grep -l / Get-ChildItem -Include stage) is not handed on. Only tiny regexes on bounded strings run in the loop.
 const DELETE_KINDS = {
   rm: 'Recursive force delete of a root, home or wildcard path',
   rd: 'Recursive delete of a drive root',
   rdx: 'Recursive delete of a drive root',
   ri: 'Recursive force Remove-Item of a root, home or wildcard path',
   find: 'find -delete of a root, home or wildcard path',
+  cdel: 'Recursive delete of a drive root',
 };
-const TARGETS = new Set(['/', '/*', '~', '~/', '$home', '*', '.', '..', '$env:userprofile', '$env:homedrive', '$env:home', '/c', '/c/']);
-// Home spellings that stay a target with trailing separators (`$HOME\`, `~\`, `$env:USERPROFILE/`).
-const HOME_WORDS = new Set(['~', '$home', '$env:userprofile', '$env:homedrive', '$env:home']);
+// Exact lowercase target spellings. Wildcard-only words (`*`, `.*`, `*.*`, `**`) are targets too (isWildcardOnly), and so are children globs.
+const TARGETS = new Set(['/', '/*', '~', '~/', '$home', '*', '.', '..', '$env:userprofile', '$env:homedrive', '$env:home', '$env:systemdrive', '/c', '/c/']);
+// Spellings that stay a target with trailing separators (`$HOME\`, `~\`, `$env:USERPROFILE/`, `$env:SystemDrive\`) and are children-glob bases.
+const HOME_WORDS = new Set(['~', '$home', '$env:userprofile', '$env:homedrive', '$env:home', '$env:systemdrive']);
 
 function isBreakChar(c) {
   const k = c.charCodeAt(0);
@@ -483,7 +485,7 @@ function isBreakChar(c) {
     c === '{' || c === '}' || c === '<' || c === '>' || c === '`';
 }
 
-const DELETE_NAMES = [['remove-item', 'ri'], ['rmdir', 'rd'], ['rd', 'rd'], ['rm', 'rm'], ['ri', 'ri'], ['del', 'ri'], ['erase', 'ri'], ['find', 'find']];
+const DELETE_NAMES = [['remove-item', 'ri'], ['rmdir', 'rd'], ['rd', 'rd'], ['rm', 'rm'], ['ri', 'ri'], ['del', 'del'], ['erase', 'del'], ['find', 'find']];
 function deleteKind(w) {
   // A delete name that ends the word: the whole word, or after a character outside [a-z0-9_] (the regex \b boundary). Only the
   // last 16 characters are read, so a huge word costs O(1). A word that starts with "-" (docker --rm) is never a delete word.
@@ -498,7 +500,39 @@ function deleteKind(w) {
   return null;
 }
 
+// A path part with no literal character: only * ? . and bracket classes ([, one or more characters, the next ]), with at least one
+// * ? or class. One left-to-right pass (linear); a [ with no closing ] later is a literal.
+function isWildcardOnly(p) {
+  let star = false;
+  for (let i = 0; i < p.length; i++) {
+    const c = p[i];
+    if (c === '*' || c === '?') star = true;
+    else if (c === '[') {
+      const close = p.indexOf(']', i + 2);
+      if (close < 0) return false; // no closing bracket is left for any later [ either
+      i = close;
+      star = true;
+    } else if (c !== '.') return false;
+  }
+  return star;
+}
+
+// A children glob: base, one or more separators, a wildcard-only last part. Returns the base (separators stripped, maybe '') or null.
+function childrenBase(w) {
+  const s = Math.max(w.lastIndexOf('/'), w.lastIndexOf('\\'));
+  if (s < 0 || !isWildcardOnly(w.slice(s + 1))) return null;
+  let e = s;
+  while (e > 0 && (w[e - 1] === '\\' || w[e - 1] === '/')) e--;
+  return w.slice(0, e);
+}
+
 function isTarget(w, noSlash) {
+  const base = childrenBase(w);
+  if (base !== null) {
+    if (base === '') return w[0] === '/' && !noSlash; // the root; a lone PowerShell \ is the current drive's root: not a base
+    if (base === '.') return true;
+    if (base.length <= 24 && (HOME_WORDS.has(base.toLowerCase()) || isDriveRoot(base))) return true;
+  } else if (w !== '?' && w.indexOf('/') < 0 && w.indexOf('\\') < 0 && isWildcardOnly(w)) return true; // children of the current folder; a lone ? is PowerShell's Where-Object alias
   // The 24-character cap applies to the word without its trailing separators, so `$HOME` plus many `\` stays a target.
   let e = w.length;
   while (e > 1 && (w[e - 1] === '\\' || w[e - 1] === '/')) e--;
@@ -570,6 +604,12 @@ const findReaches = (run) => !!(run.hard || run.out || (run.dot && !(run.bare &&
 // Per-kind word classification: marks the run recursive / force / target.
 function markWord(kind, run, w) {
   if (kind === 'rdx') return isDriveRoot(w); // crossed rd run: only a drive root completes it
+  if (kind === 'cdel') {
+    // cmd del / erase: /s plus a drive root (or a children glob of one). No pipeline or loop carry.
+    if (w[0] === '/' && w.toLowerCase().split('/').includes('s')) run.rec = true;
+    else if (isDriveRoot(w) || isDriveRoot(childrenBase(w) ?? '')) run.target = true;
+    return run.rec && run.target;
+  }
   if (kind === 'rm') {
     if (w.length >= 3 && w[0] === '-' && w[1] === '-') {
       const name = w.length <= 11 ? w.slice(2).toLowerCase() : '';
@@ -714,7 +754,7 @@ function emptyValueFollows(text, i) {
 }
 
 function deleteDeny(text, ps) {
-  const runs = { rm: null, rd: null, ri: null, rdx: null, find: null };
+  const runs = { rm: null, rd: null, ri: null, rdx: null, find: null, cdel: null };
   let stage = newStage(); // the current pipeline stage: its command kind and which targets it named
   let pipeOpen = false; // a single | was seen and no word since: a Bash newline or a PowerShell & call operator continues the pipeline
   let pipeTarget = false; // an earlier stage of the current pipeline had a target
@@ -724,24 +764,26 @@ function deleteDeny(text, ps) {
   let heldDot = false; // PowerShell: the statement before a newline ended in a filtered . (a leading | hands it to the next stage)
   let pendingDot = false; // the previous stage named a filtered . and is not yet consumed by a delete stage
   let loopDepth = 0; // Bash: depth of the `while` loop(s) a pipe fed with a target, up to their `done`: every rm / Remove-Item in the body gets that target
-  let loopArmed = false; // the piped while head ended: the next `do` opens the body (depth 1)
+  let loopArmed = false; // the piped while head, or a for head whose list holds a target, ended: the next `do` opens the body (depth 1)
+  let afterKw = false; // the previous word was a do / then / else at command position: a `for` right after it is a loop head
   const onWord = (w, bare) => {
     const kind = deleteKind(w);
     if (kind) {
       // rd / rmdir is cmd's `rd /s` and also PowerShell's alias of Remove-Item: it opens both runs.
       // `bare` = the bare, unquoted command word of its segment. Only such a run may close at a separator: a stored or
       // aliased delete word can run after the separator, so its run stays open (fails closed).
-      for (const k of kind === 'rd' ? ['rd', 'ri'] : [kind]) {
+      for (const k of kind === 'rd' ? ['rd', 'ri'] : kind === 'del' ? ['ri', 'cdel'] : [kind]) {
         stage.del = true;
         if (!runs[k]) runs[k] = { rec: false, force: false, target: false, bare };
         else if (!bare) runs[k].bare = false;
         // Pipeline carry (in unclean text: any earlier target) and find-run carry hand a target to the delete word.
-        if ((k === 'rm' || k === 'ri') && (pipeTarget || loopDepth > 0 || (!clean && stageReaches(stage)))) runs[k].target = true;
+        if ((k === 'rm' || k === 'ri') && (pipeTarget || loopDepth > 0 || (!clean && stageReaches(stage)) ||
+          (quote !== null && stage.qDepth > 0))) runs[k].target = true;
         if (k === 'rm' && runs.find && findReaches(runs.find)) runs.rm.target = true;
       }
       return null;
     }
-    for (const k of ['rm', 'rd', 'ri', 'rdx', 'find']) if (runs[k] && markWord(k, runs[k], w)) return k;
+    for (const k of ['rm', 'rd', 'ri', 'rdx', 'find', 'cdel']) if (runs[k] && markWord(k, runs[k], w)) return k;
     return null;
   };
   const n = text.length;
@@ -767,6 +809,7 @@ function deleteDeny(text, ps) {
       if (!redirect && ws >= 2 && text[ws - 1] === '{' && text[ws - 2] === '$' && text[i] === '}') {
         let e = i + 1;
         while (e < n && (text[e] === '\\' || text[e] === '/')) e++;
+        if (e > i + 1) while (e < n && '*?.[]'.includes(text[e])) e++; // a wildcard tail after a separator: `${HOME}/*`
         if (e >= n || isBreakChar(text[e])) wj = '$' + w + text.slice(i + 1, e);
       }
       const k = redirect ? null : onWord(wj, bare);
@@ -781,6 +824,23 @@ function deleteDeny(text, ps) {
         else cmdPos = false;
       }
       if (!redirect) {
+        if (clean && quote === null && !ps) {
+          const lw = w.toLowerCase();
+          const wasAfter = afterKw;
+          afterKw = wasCmd && !cmdPos && (lw === 'do' || lw === 'then' || lw === 'else');
+          if (lw === 'for' && ((wasCmd && !cmdPos) || wasAfter)) stage.forList = true; // its list words mark stage.hard / stage.dot
+        } else if (clean && quote !== null && !ps) {
+          // A quoted shell call (`bash -c '...'`) is one stage: separators inside it are not read. A `for` opens a list window
+          // that the next quoted `do` closes; a target word inside it arms the body (stage.qDepth > 0) up to its `done`.
+          const lw = w.toLowerCase();
+          // Only `for NAME in LIST` is a loop head: the second word after `for` must be `in`, targets are read after it.
+          if (lw === 'for') { stage.qWin = true; stage.qHit = false; stage.qPos = 0; }
+          else if (lw === 'do') {
+            if (stage.qWin) { stage.qWin = false; if (stage.qHit || stage.qDepth > 0) stage.qDepth = (stage.qDepth || 0) + 1; }
+            else if (stage.qDepth > 0) stage.qDepth++;
+          } else if (lw === 'done') { if (stage.qDepth > 0) stage.qDepth--; }
+          else if (stage.qWin) { stage.qPos = (stage.qPos || 0) + 1; if (stage.qPos === 2) { if (lw !== 'in') stage.qWin = false; } else if (stage.qPos > 2 && isTarget(w, false)) stage.qHit = true; }
+        }
         if (wasCmd && clean && quote === null && !ps) {
           const lw = w.toLowerCase();
           if (lw === 'while' && !cmdPos) stage.loop = true;
@@ -842,12 +902,15 @@ function deleteDeny(text, ps) {
         }
         // `... | while read f; do rm ...; done`: the loop head ends here; its piped target now reaches the body.
         if (stage.loop && pipeTarget && loopDepth === 0) loopArmed = true;
+        // `for f in /*; do rm ...; done`: the list holds a target, so every rm in the body gets it.
+        if (stage.forList && stageReaches(stage) && loopDepth === 0) loopArmed = true;
         pipeTarget = false; stage = newStage(); pendingDot = false;
       }
       if (runs.find && runs.find.bare) runs.find = null;
       cmdPos = true; gitOpts = false; optValue = false; valueEnd = -1;
       if (runs.rm && runs.rm.bare) runs.rm = null;
       if (runs.ri && runs.ri.bare) runs.ri = null;
+      if (runs.cdel && runs.cdel.bare) runs.cdel = null;
       if (c === '\n') { if (runs.rd && runs.rd.bare) runs.rd = null; runs.rdx = null; }
       else if (c !== ';' && (!runs.rd || runs.rd.bare)) {
         // A cmd `rd /s` that crosses & or | keeps denying a drive root later on the line (crossed run).

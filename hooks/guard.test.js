@@ -902,4 +902,82 @@ scanTimed('grep -e with a long space run', "grep -rl -e" + ' '.repeat(KB500) + "
     timedRun('84 switch "x" repeated', rep84('git switch "x" '), 'allow', tool);
     timedRun('84 switch "x" repeated + "-f"', rep84('git switch "x" ') + '"-f"', 'ask', tool, LC84);
   }
+
+}
+
+// ==== #82: children globs, $env:SystemDrive, for-loops, cmd del /s ====
+{
+  const RF = 'Remove-Item -Recurse -Force ';
+  // AC1: the issue forms
+  table('deny', ['rm -rf ~/*', 'rm -rf $HOME/*', 'rm -rf ./*', 'for f in /*; do rm -rf "$f"; done', 'cmd /c del /s /q C:\\*.*']);
+  table('deny', [RF + '~/*', RF + '$env:SystemDrive\\', 'cmd /c del /s /q C:\\*.*'], 'PowerShell');
+  // Wildcard-only words (children of .)
+  table('deny', ['rm -rf .*', 'rm -rf *.*']);
+  table('allow', ['rm -rf *.log']);
+  table('allow', ['Get-ChildItem .\\logs | ? Name -like x | Remove-Item -Recurse -Force',
+    'Get-ChildItem .\\logs | ? { $_.Length -gt 0 } | Remove-Item -Recurse -Force'], 'PowerShell');
+  // Children globs of home, current folder, root, drive root
+  table('deny', ['rm -rf ~/.*', 'rm -rf $HOME/.*', 'rm -rf ~//*', 'rm -rf ~/**', 'rm -rf ~/?*', 'rm -rf ./.*', 'rm -rf ./*.*', 'rm -rf /.*',
+    "pwsh -c 'Remove-Item -Recurse -Force ~\\*'"]);
+  table('deny', ['~\\*', '$HOME\\*.*', '$env:USERPROFILE\\*', '$env:HOME\\*', '$env:HOMEDRIVE\\*', '.\\*', 'C:\\.*'].map((t) => RF + t), 'PowerShell');
+  table('allow', ['rm -rf build/*', 'rm -rf ~/tmp/*', 'rm -rf $HOME/tmp/*', 'rm -rf ./build/*', 'rm -rf ~/*.log',
+    "pwsh -c 'Remove-Item -Recurse -Force ~\\tmp\\*'"]);
+  table('allow', [RF + '~\\tmp\\*', RF + '.\\dist\\*'], 'PowerShell');
+  // ${NAME} join with a glob tail
+  table('deny', [RF + '${env:USERPROFILE}\\*'], 'PowerShell');
+  table('deny', ['rm -rf ${HOME}/*']);
+  // $env:SystemDrive
+  table('deny', ['$env:SystemDrive', '$env:SYSTEMDRIVE\\', '${env:SystemDrive}\\', '$env:SystemDrive/', '$env:SystemDrive\\*'].map((t) => RF + t), 'PowerShell');
+  table('deny', ["pwsh -c 'Remove-Item -Recurse -Force $env:SystemDrive\\'"]);
+  table('allow', [RF + '$env:SystemDrive\\temp\\build'], 'PowerShell');
+  // Bash for-loops
+  table('deny', ['for f in ~/*; do rm -rf "$f"; done', 'for f in $HOME/.*; do rm -rf "$f"; done', 'for f in a /*; do rm -rf "$f"; done',
+    'for f in *; do rm -rf "$f"; done', 'for f in /*; do if [ -d "$f" ]; then rm -rf "$f"; fi; done',
+    'for f in /*' + NL + 'do' + NL + '  rm -rf "$f"' + NL + 'done']);
+  table('allow', ['for f in build/*; do rm -rf "$f"; done', 'for f in *.log; do rm -rf "$f"; done', 'for f in /*; do echo "$f"; done',
+    'for f in /*; do echo "$f"; done; rm -rf build']);
+  table('deny', ['if true; then for f in /*; do rm -rf "$f"; done; fi', 'for a in x; do for f in ~/*; do rm -rf "$f"; done; done',
+    'if false; then :; else for f in *; do rm -rf "$f"; done; fi']);
+  table('allow', ['for a in x; do for f in build/*; do rm -rf "$f"; done; done']);
+  // cmd del /s of a drive root, in both tools
+  for (const tool of ['Bash', 'PowerShell']) {
+    table('deny', ['cmd /c del /s C:\\*', 'cmd /c del /s /q D:\\*.*', 'cmd /c del /q /s C:\\', 'cmd /c "erase /s /q C:\\*.*"',
+      'Start-Process cmd -ArgumentList "/c del /s /q C:\\*.*"'], tool);
+  }
+  table('allow', ['cmd /c del /s /q C:\\temp\\*.*', 'cmd /c del /q C:\\*.*'], 'PowerShell');
+  // a bare del run closes at a separator
+  table('allow', ['del foo.txt; cmd /c dir /s C:\\', 'del foo.txt; xcopy /s src C:\\', 'del /s foo.txt; Get-ChildItem C:\\'], 'PowerShell');
+  // for-loop inside a quoted shell call
+  table('deny', ['bash -c \'for f in /*; do rm -rf "$f"; done\'', 'bash -c \'for f in ~/*; do rm -rf "$f"; done\'',
+    'wsl bash -c \'for f in /*; do rm -rf "$f"; done\'']);
+  table('allow', ['bash -c \'for f in build/*; do rm -rf "$f"; done\'', 'bash -c \'for f in /*; do echo "$f"; done\'']);
+  // round 3: a quoted `for` word is only a loop head when a target sits in its list, up to the quoted `do`
+  table('allow', ['git commit -m "Fix loop for ~" && for d in build dist; do rm -rf "$d"; done',
+    'echo "for /"; for d in build dist; do rm -rf "$d"; done', 'echo "for /"; while true; do rm -rf build; sleep 1; done',
+    'echo "Cleaning up for ."; for d in build dist; do rm -rf "$d"; done',
+    'echo "for /"' + NL + 'for d in build dist; do rm -rf "$d"; done',
+    'bash -c \'cd ~ && for f in build/*; do rm -rf "$f"; done\'', 'bash -c \'cd "$HOME" && for f in build/*; do rm -rf "$f"; done\'',
+    'bash -c \'ls /; for f in build/*; do rm -rf "$f"; done\'', 'bash -c \'for f in /*; do echo "$f"; done; rm -rf build\'',
+    'bash -c \'echo "waiting for ."; rm -rf dist\'']);
+  table('deny', ['bash -c \'for f in a /*; do rm -rf "$f"; done\'', 'bash -c \'if true; then for f in ~/*; do rm -rf "$f"; done; fi\'',
+    'bash -c \'for a in x; do for f in /*; do rm -rf "$f"; done; done\'',
+    'bash -c \'for f in /*; do for x in 1 2; do echo "$x"; done; rm -rf "$f"; done\'']);
+  // round 4: a quoted `for` is a loop head only when its second word is `in`
+  table('allow', ['bash -c \'echo for /; while true; do rm -rf build; sleep 1; done\'',
+    'bash -c \'echo "Cleaning up for ~"; while read d; do rm -rf "$d"; done < list.txt\'', 'bash -c \'echo "for / do"; rm -rf build\'']);
+  // known limit: split quoting hides the rm word from the quoted loop rule
+  table('allow', ['bash -c \'for f in /*; do \'rm\' -rf "$f"; done\'']);
+  // AC10: timing (500 KB) for each new check
+  scanTimed('children glob repeated, harmless', 'rm -rf ~/tmp/* '.repeat(KB500 / 15), 'allow');
+  scanTimed('children glob repeated, ending in a home glob', 'rm -rf ~/tmp/* '.repeat(KB500 / 15) + 'rm -rf ~/*', 'deny');
+  scanTimed('one huge children glob word', 'rm -rf ~/' + '*'.repeat(KB500), 'deny');
+  scanTimed('one huge word of brackets after home', 'rm -rf ~/' + '['.repeat(KB500), 'allow');
+  scanTimed('one huge braced-home children glob word', 'rm -rf ${HOME}/' + '*'.repeat(KB500), 'deny');
+  scanTimed('SystemDrive repeated, harmless', (RF + '$env:SystemDrive\\temp; ').repeat(KB500 / 42), 'allow', 'PowerShell');
+  scanTimed('SystemDrive repeated, ending in the drive', (RF + '$env:SystemDrive\\temp; ').repeat(KB500 / 42) + RF + '$env:SystemDrive\\', 'deny', 'PowerShell');
+  scanTimed('for-loop repeated, harmless', 'for f in build/*; do rm -rf "$f"; done; '.repeat(KB500 / 41), 'allow');
+  scanTimed('for-loop repeated, ending in a root loop', 'for f in build/*; do rm -rf "$f"; done; '.repeat(KB500 / 41) + 'for f in /*; do rm -rf "$f"; done', 'deny');
+  scanTimed('for-loop with a huge list', 'for f in ' + '/x '.repeat(KB500 / 3) + '; do rm -rf "$f"; done', 'allow');
+  scanTimed('cmd del /s repeated, harmless', 'cmd /c del /s /q C:\\temp\\*.*; '.repeat(KB500 / 29), 'allow', 'PowerShell');
+  scanTimed('cmd del /s repeated, ending in a drive root', 'cmd /c del /s /q C:\\temp\\*.*; '.repeat(KB500 / 29) + 'cmd /c del /s /q C:\\*.*', 'deny', 'PowerShell');
 }
