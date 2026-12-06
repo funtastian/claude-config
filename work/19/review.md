@@ -1,28 +1,26 @@
 # Review #19
 VERDICT: changes-requested
-Round 3 (round 2 review was 68b18db; fix under review d462589; this file replaces the round 2 review).
+Round 4. Round 3 review was 400cd82, and the fix under review is 8d5ccec. This file replaces the round 3 review.
 
 ## Checks
-- `node --test hooks/` → 273 tests, 272 pass, 0 fail, 1 skip (statusline PC script absent, pre-existing)
+- `node --test hooks/` → 291 tests, 290 pass, 0 fail, 1 skip (statusline PC script absent, pre-existing)
+- `node --check hooks/guard.js` → ok. guard.js still has no `require` (self-contained, design Constraints).
 - lint / build → none configured in this repo
 - `git status --short` → clean worktree
-- Cap probe (scratchpad r3/probe.js, spawns hooks/guard.js), Bash unless noted:
-  - 13 x `--no-pager` + `reset --hard` → ask; 7 x `-C a` + 7 x `--no-pager` + `push -f` → ask; 13 x `-c "k=v w"` + `reset --hard` → ask
-  - 30 x `-C "C:\r\"` + `reset --hard` → ask (Bash and PowerShell)
-  - 11 or 12 options, then `-C` + 70-piece value + `reset --hard` → ask; 12 x (`-C` + 70-piece value) + `reset --hard` → ask
-  - `-C` + 62 / 64 / 66-piece value + `reset --hard` → ask / ask / ask; `--git-dir=` + 62 / 64 / 66 pieces + `push -f` → ask / ask / ask
-  - 70-piece values built from `$(a b)`, `` `a b` ``, `'a'b`, `a\ ` → ask
-  - `git status && git` + 13 x `-C .` + `reset --hard` → ask; same in `( ... )` → ask
-  - Under the caps, harmless: `-C . log` + 12 dashed args, 12 x `-c a=b` + `log`, `-C . commit -m` + 10 KB message, PowerShell `-C C:\Users\...\19 status`, `git log --format=` + 70 pieces → all allow
-- Timing probe (scratchpad r3/one.js, r3/multi.js; `spawnSync` with a timeout):
-  - `'git -C ' + '`'.repeat(n) + ' status'`: n=22 → 116 ms, n=26 → 291 ms, n=40 → **killed after 120 000 ms** (same for `... reset --hard`, 57 characters)
-  - Same input on the round 2 guard (`git show ad50f99:hooks/guard.js`): n=26 → 184 ms, n=30 → 756 ms (the growth started in round 2)
-  - `('git -C ' + 'a`\\'.repeat(30) + ' status\n').repeat(5) + 'git reset --hard'` (541 characters) → ask after **7 578 ms**; `.repeat(20)` words x 10 lines (766 characters) → 4 383 ms
-  - cloud/settings.json:22 gives the guard hook `"timeout": 15`
-- Candidate fix probe (scratchpad r3/fixcheck.js, regexes only, not the guard): with the backtick piece below, 40 and 5000 backticks + `reset --hard` → match in 0 ms. The 541-character case → match in 0 ms. `` git -C `pwd` push --force ``, PowerShell `-C "C:\r\" reset --hard` and `-C C:\my` dir reset --hard` → match. `git -C ../repo status` → no match.
+- Timing probes (scratchpad r4/probe.js and r4/timing.js; each guard run through `spawnSync` with a 10 s kill; the base guard was read with `git show 74b3b9e:hooks/guard.js`). About 500 KB each, new guard vs BASE:
+  - `git -C ` + 256 K backticks + `reset --hard` (PowerShell) → ask 74 ms. Bash `\"` x 128 K → ask 78 ms. PowerShell `` "` `` x 128 K → ask 71 ms.
+  - `$(a ` x 128 K → ask 79 ms. `'a` and `` `a `` x 57 K starts → ask (too complex) 94 / 67 ms. `git -C "` + `git -C ` x 73 K + `"` → ask 74 ms. `git -C "a\" ` x 43 K + `reset --hard` → ask 153 ms.
+  - `git -C ` + 500 KB word + `status` → allow 89 ms. Long whitespace runs → 83 to 95 ms, except `(git -C x push + 1000 spaces) x 500` → 685 ms (BASE 85 ms).
+  - Not linear: the push rules. `'git -C push '.repeat(n)`: 25 / 50 / 100 / 200 / 500 KB → 204 / 604 / 2 131 / 8 347 ms / killed at 10 s (BASE about 75 to 126 ms at every size). `git --no-pager push ` repeated: 100 KB → 1 338 ms, 200 KB → 5 119 ms (BASE 79 / 88 ms). The pre-existing `git push x ` repeated: 200 KB → 8 867 ms (BASE 6 839 ms). The root cause is the pre-existing `push\b.*` rules (see Out of scope). The scan itself is linear.
+- Fail-closed probes (scratchpad r4/regress.js):
+  - Unterminated `"`, `'` and `$(` after `-C` → ask (too complex). 12 x `-C x` + `reset --hard` → ask with the specific reason. 13 x `-C x` → ask (too complex).
+  - Lone backtick → ask (reset reason).
+- Regression probes against BASE (r4/regress.js, r4/multi.js): every BASE ask/deny row keeps its decision. Specific reason texts are unchanged for single-rule commands. `--force-with-lease`, `clean -n`, `branch -d`, `GIT branch -D` and `checkout ./src` stay allow.
+- Fuzz (r4/fuzz.js): 1 200 random git token strings, 3/4 Bash and 1/4 PowerShell. Result: 0 cases where BASE asks/denies and the new guard allows, 0 kills, 26 new asks.
+- PowerShell grouping probe (r4/ps.js): `git -C (git rev-parse --show-toplevel) push --force origin feature` → **allow**. `git -C (Join-Path $HOME repo) reset --hard` → **allow**. `git -C (Get-Location) reset --hard` (no space inside) → ask. The round 3 guard gives the same results.
 
 ## Spec
-- AC1 force push after `-C` (`--force`, `-f`), same reason → met (guard.js:37, sameAsk tests in guard.test.js)
+- AC1 force push after `-C` (`--force`, `-f`), same reason → met (gitRules guard.js:21, sameAsk tests)
 - AC2 `-C ../repo reset --hard [HEAD~1]` → met
 - AC3 `-c k=v` → met
 - AC4 `--git-dir=` / `--git-dir <p>` → met
@@ -30,23 +28,25 @@ Round 3 (round 2 review was 68b18db; fix under review d462589; this file replace
 - AC6 `--no-pager` → met
 - AC7 several options with a quoted path, `-C status reset --hard`, chained command → met
 - AC8 force-with-lease unprompted with and without options → met
-- AC9 push main, clean -fd, branch -D, checkout . after `-C` → met (branch -D rule still case-sensitive, guard.js:42)
+- AC9 push main, clean -fd, branch -D, checkout . after `-C` → met (branch -D still case-sensitive: 'y' flag plus lowercase-`git` check, guard.js:25, :85)
 - AC10 harmless commands with options stay unprompted → met
-- Round 2 Important (caps fail open) → met. guard.js:21-24 `gitTooComplex` asks when a 13th option follows 12 groups or a word before the subcommand has 64 pieces. Every cap probe above asks. Tests at guard.test.js:273-283.
-- Design Constraints ("The rules run on whole call texts of up to 500 KB within 2 s ... Any new regex fragment must have one parse per token, with no nested ambiguous quantifiers") and the design's "no two piece types may start with the same character" → wrong. See Findings.
-- No reason texts of existing rules changed; deny rules untouched → met
+- Round 3 Important (exponential backtracking on backticks) → met. The regex prefix is gone. The new timing tests and the probes above all answer within about 150 ms, and red rows were confirmed on the round 3 guard in the round 3 review.
+- Round 3 Minor (too-complex reason wins over the specific one) → met within a single git command (12 x `-C x` + `reset --hard` shows the reset reason)
+- Plan Expected ("Global git options between git and the subcommand do not change the guard's decision") and Assumption ("If it is unclear whether a token in front of the subcommand is an option or the subcommand itself, the guard asks") → wrong for PowerShell parenthesized option values. See Findings.
+- Reason texts of existing rules unchanged; deny rules untouched → met
 
 ## Findings
-- [Important] hooks/guard.js:15-16 `gitPiece` gives a backtick two readings: it can open a substitution (`` \x60[^\x60]*\x60 ``, which also spans spaces and newlines) or be a one-character escape piece (`[\\\x60][\s"']?`). Inside `gitWord` = `(?:gitPiece){1,64}`, a run of backticks after a git option can therefore be split in exponentially many ways. Each rule that ends up failing (both `gitTooComplex` entries and all six prefix rules) tries every split. Measured: `git -C ` + 40 backticks + ` status` or ` reset --hard` (57 characters) does not return within 120 s, and five `git -C a\`\…` lines (541 characters) take 7.6 s. This breaks the design's timing constraint (500 KB in 2 s, one parse per token) and the round 2 claim "linear timing unchanged". It also fails open. The guard hook has a 15 s timeout (cloud/settings.json:22), and when the hook is killed, Claude Code most likely lets the tool call run, so a `git reset --hard` in that call gets no prompt. That last step is inference: the harness's timeout behavior was not checked here. The growth started in round 2 (ad50f99); round 3 adds two more regexes that try every split.
-  → Give each backtick one reading. Split the shared alternative `[\\\x60][\s"']?` in two: `\\[\s"']?` for the backslash, and `\x60(?![^\x60]*\x60)[\s"']?` for the backtick. The backtick then reads as a one-character piece only when no closing backtick follows, and as a substitution otherwise. Probed in scratchpad r3/fixcheck.js: every probe in the last Checks bullet runs in about 0 ms with the expected match. Don't use a lookahead-plus-backreference atomic group (`(?=(...))\1`): `gitPiece` is pasted into one regex several times, so a fixed `\1` would point at the wrong group. Then run the round 2 backtick tests and add timing tests in the existing `timed` style: `'git -C ' + '`'.repeat(KB500 / 2) + ' reset --hard'` and `('git -C ' + 'a`\\'.repeat(30) + ' status\n').repeat(N) + 'git reset --hard'`, both answering ask within the 2 s budget. (confidence 85)
+- [Important] hooks/guard.js:58 (gitWordEnd) The scan reads `$(` ... `)` as one opaque word, but not PowerShell's plain grouping `( ... )`. The scanner reads `git -C (git rev-parse --show-toplevel) push --force origin feature` as follows: `(git` is the value of `-C`, and `rev-parse` is the subcommand, so it stops at guard.js:96 before it reaches `push`. The result is allow, with no prompt. `git -C (Join-Path $HOME repo) reset --hard` is also allow. In PowerShell, `( ... )` is the usual way to pass a computed argument, and the guard already treats this dialect specially (the `ps` flag, backtick escapes, PowerShell tests). So a dangerous command gets through with an option in front of the subcommand. That breaks the plan's Expected and its "when unclear, ask" Assumption, and the stance "never let a real dangerous command through". It is not a regression against BASE (BASE misses every `-C`), and the round 3 guard behaves the same.
+  → In gitWordEnd, when `ps` is set and the word reaches a `(` (the same place `$(` is handled), read up to the matching `)` and count nesting depth in the same single pass. If there is no matching `)`, return -1 so the scan fails closed. Add PowerShell `table('ask', ...)` rows for the two commands above, plus an allow row such as `git -C (Get-Location) status`. (confidence 80)
 
 ## Minor
-- hooks/guard.js:36 `gitTooComplex` comes first in the `ask` table, so it takes the reason even when a specific rule also matches. `git` + 12 x `--no-pager` + ` reset --hard` (the specific rule matches) now shows "git command too complex ..." instead of "git reset --hard discards uncommitted work". This is because the 12th `--no-pager` can take `reset` as its value and `--hard` then counts as the 13th option. Moving the two entries to the end of the table keeps the specific reason whenever a specific rule matches, in line with the plan's "same decision and reason".
-- hooks/guard.js:22 (new false-positive class, accepted by the plan's "unneeded prompt is fine") A valueless option lets the subcommand be read as its value. So the fallbacks also fire on harmless commands such as `git --no-pager log` followed by 12 dashed args, or `git --no-pager log --format=` + 64 pieces. `\bgit` without a command-start anchor also makes `ls foo.git` + 13 flags ask.
-- work/19/implement.md:18 The stale sentence "Trade-off: ... is not seen" is still there; line 23 now says it is superseded. Deleting it would be clearer.
+- hooks/guard.js:16 The comment says "No regex backtracking is involved", and implement.md says the scan is linear. That is true of the word scan but not of the rule tests. The sticky `push\b.*` rules still run `.*` to the end of the line at every candidate `push` word, and the budget (guard.js:100) does not count that work. See the timing numbers in Checks and Out of scope. The comment should say so, or the push tests should be charged to the budget.
+- hooks/guard.js:84 When a call holds several risky git commands, the reason is now taken from the first one in the text, not from the first rule in the old table order. `git reset --hard && git push --force` now shows the reset reason (BASE: force push), and `git checkout . && git branch -D x && git clean -f` now shows "Discarding all local changes" (BASE: clean). The decision is unchanged. No criterion covers this.
+- hooks/guard.js:99 New false-positive class (the plan accepts unneeded prompts). An unparseable word after a `git -<x>` mention in text that is not masked now asks "too complex". Examples: `git -C ../repo commit -m "$(cat <<'EOF' ... git -C, doesn't ... EOF)"` and `git log --grep "git -C it's"` both ask, while BASE and the round 3 guard allow them. The first form is common in worktree flows. This is tied to the masker limit listed in design.md Out of scope.
+- hooks/guard.js:96 A quoted option word is read as the subcommand: `git "-C" ../repo reset --hard` and `git '--no-pager' reset --hard` → allow. Bash ANSI-C quoting can also shift the scanner's quote parity: `git -C $'a\'' reset --hard # '` → allow. These are unlikely in practice, and BASE allows them too.
 
 ## Out of scope
-- hooks/guard.js (pre-existing) `push\b.*` rules are quadratic over many `git push` starts (`'git push x '.repeat(25000)` takes 29 s on BASE).
-- hooks/guard.js (pre-existing) A line continuation hides the subcommand: `git \<newline> push --force origin feature` gets no prompt on BASE or here.
-- hooks/guard.js (pre-existing) `git.exe ...` is not matched by `\bgit\s+`.
-- hooks/guard.js `isTextCommand` (pre-existing, listed in design.md) only masks `git commit` when `commit` is word 2.
+- hooks/guard.js:21-22 (pre-existing rule bodies, unchanged from BASE) `push\b.*\s(--force|-f)(\s|$)` and `push\b.*\b(main|master)\b` scan to the end of the line at every `push` word, so many pushes on one line cost quadratic time. On BASE, `git push x ` repeated takes 6.8 s at 200 KB. Because this item makes `push` reachable after options (which the spec requires), `git -C push ` and `git --no-pager push ` repeated now hit the same cost: 8.3 s and 5.1 s at 200 KB, over 10 s at 500 KB. The hook timeout is 15 s (cloud/settings.json:22). Suggest a follow-up issue: memoize a failed push test per line, since a failure at position p implies a failure at every later p' on the same line, or precompute the last tail match per line.
+- hooks/guard.js (pre-existing) A line continuation hides the subcommand (`git \<newline> push --force`). `git.exe` is not matched by `\bgit\s+`.
+- hooks/guard.js (pre-existing, listed in design.md) `isTextCommand` only masks `git commit` when `commit` is word 2.
+- hooks/guard.js:4 header comment (pre-existing, listed in design.md) does not list all ask rules.
