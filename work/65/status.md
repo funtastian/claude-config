@@ -9,3 +9,5 @@ log:
 - 2026-12-06 tester dispatched (dev HEAD 9441d10)
 - 2026-12-06 tester round 1 25K pass 10/10
 - 2026-12-06 reviewer round 1 dispatched
+- 2026-12-06 reviewer round 1 132K changes-requested (1 critical) OVER BUDGET?
+- 2026-12-06 dev round 2 dispatched
