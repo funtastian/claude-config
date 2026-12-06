@@ -23,15 +23,18 @@ const MAX_GIT_OPTIONS = 12;
 // The two push rules (force, main/master) come first in gitScan, with a lookahead table instead of `.*`.
 const gitRules = [
   [new RegExp(String.raw`reset\s+--hard\b`, 'iy'), 'git reset --hard discards uncommitted work'],
+  // --hard / --merge / --keep anywhere in reset's own arguments (the rule above keeps its reason for the forms it already matched).
+  [/reset\s/iy, 'git reset --hard discards uncommitted work', false, (text, end, ctx) => ctx.tokenBetween(RESET_HARD_TOKEN, end - 1, ctx.argEnd(end))],
+  [/reset\s/iy, 'git reset --merge / --keep discards uncommitted work', false, (text, end, ctx) => ctx.tokenBetween(RESET_MERGE_TOKEN, end - 1, ctx.argEnd(end))],
   [/clean\s/iy, 'git clean -f permanently deletes untracked files', false, (text, end, ctx) => cleanForces(text, end, ctx)],
   // Case-sensitive on purpose: -D force-deletes, lowercase -d is the safe delete (and only a lowercase `git`).
-  [new RegExp(String.raw`branch\s+-D\b`, 'y'), 'Force-deleting a branch', true],
-  [new RegExp(String.raw`(checkout|restore)\s+(--\s+)?\.(\s|$|\)|")`, 'iy'), 'Discarding all local changes'],
+  [new RegExp(String.raw`branch\s+(?:-D\b|"-D"|'-D')`, 'y'), 'Force-deleting a branch', true],
+  [new RegExp(String.raw`(checkout|restore)\s+(--\s+)?(?:\.|"\."|'\.')(\s|$|\)|")`, 'iy'), 'Discarding all local changes'],
   // No rule for `checkout -B` / `switch -C` (branch reset): the reflog keeps the old tip and the working tree is untouched; a force flag still asks.
   [/checkout\s/iy, 'Discarding local changes to files', false, (text, end, ctx) => checkoutDiscards(text, end, ctx)],
-  [/restore\s/iy, 'Discarding local changes to files', false, (text, end, ctx) => restoreDiscards(text, end, ctx.ps)],
-  [/switch\s/iy, 'git switch --discard-changes / --force discards local changes', false, (text, end, ctx) => switchDiscards(text, end, ctx.ps)],
-  [/stash\s+(drop|clear)\b/iy, 'git stash drop / clear permanently deletes stashed changes'],
+  [/restore\s/iy, 'Discarding local changes to files', false, (text, end, ctx) => restoreDiscards(text, end, ctx)],
+  [/switch\s/iy, 'git switch --discard-changes / --force discards local changes', false, (text, end, ctx) => switchDiscards(text, end, ctx)],
+  [/stash\s+(?:(?:drop|clear)\b|"(?:drop|clear)"|'(?:drop|clear)')/iy, 'git stash drop / clear permanently deletes stashed changes'],
 ];
 // Argument readers for the rules above: read the words after the keyword (at most MAX_GIT_OPTIONS of them; needing more fails closed
 // and the rule fires). A word ends at whitespace or a command separator; a separator or the end of the text ends the arguments.
@@ -46,53 +49,104 @@ function nextWord(text, i) {
   return [i, e];
 }
 const shortLetters = (w) => { const m = /^-([a-zA-Z]*)/.exec(w); return w[1] !== '-' && m ? m[1] : null; };
-// A clean force token: one whitespace char, then `--force` or `-` + letters other than f/F + f/F (a short group holding f).
-const CLEAN_FORCE_TOKEN = /\s(?:--force|-[a-eg-zA-EG-Z]*[fF])/y;
+// A clean force token: one whitespace char, then `--force` or `-` + letters other than f/F + f/F (a short group holding f), or the same as a
+// whole quoted word ("-f", '-fd', "--force") ending at whitespace, a separator, a quote or the end.
+const CLEAN_FORCE_TOKEN = /\s(?:--force|-[a-eg-zA-EG-Z]*[fF]|(?:"--force"|"-[a-eg-zA-EG-Z]*[fF][a-zA-Z]*"|'--force'|'-[a-eg-zA-EG-Z]*[fF][a-zA-Z]*')(?![^\s;&|()<>"']))/y;
 // Same for checkout, plus the whole-word quoted forms ("-f", '-f', "--force", '--force') ending at whitespace, a separator or the end.
 const CHECKOUT_FORCE_TOKEN = /\s(?:--force|-[a-eg-zA-EG-Z]*[fF]|(?:"-f"|'-f'|"--force"|'--force')(?![^\s;&|()<>]))/y;
-// Start index of the last force token in the text, or -1 (scanned right to left, once per text, cached in ctx).
-function lastTokenIn(text, token) {
-  for (let p = text.length - 1; p >= 0; p--) {
-    token.lastIndex = p;
-    if (token.test(text)) return p;
-  }
-  return -1;
-}
-// For checkout: per position, the nearest force token start at or after it, and the nearest end of the arguments (an unquoted newline,
-// `;`, `&`, `|`, `<`, `>`, or a `#` after whitespace). Built once per text in two linear passes; an unterminated quote hides the
+// reset: --hard, --merge or --keep (plain or as a whole quoted word) after one whitespace char.
+const RESET_HARD_TOKEN = /\s(?:--hard|"--hard"|'--hard')(?![^\s;&|()<>"'])/iy;
+const RESET_MERGE_TOKEN = /\s(?:--(?:merge|keep)|"--(?:merge|keep)"|'--(?:merge|keep)')(?![^\s;&|()<>"'])/iy;
+// Per text, the shared end of a git subcommand's own arguments: nextTerm[p] = the first unhidden (outside a quote) argument end at or
+// after p: a line end (not a continuation of the tool's dialect), `;`, `|`, `&` (not part of a redirection like 2>&1, >&2, &>x), or a `#`
+// after whitespace. Redirections (`<`, `>`) do not end the arguments. Built in two linear passes; an unterminated quote hides the
 // separators after it (fails closed).
-function buildCheckoutIndex(text) {
+function buildArgIndex(text, ps) {
   const n = text.length;
+  const esc = ps ? '`' : '\\';
+  const nextTerm = new Int32Array(n + 1).fill(n);
   const hidden = new Uint8Array(n);
+  const run = new Int32Array(n + 1); // run[p] = length of the run of esc chars ending at p - 1
   let q = '';
   for (let p = 0; p < n; p++) {
     const c = text[p];
     if (q) { hidden[p] = 1; if (c === q) q = ''; } else if (c === '"' || c === "'") { q = c; hidden[p] = 1; }
+    run[p + 1] = c === esc ? run[p] + 1 : 0;
   }
-  const nextForce = new Int32Array(n + 1).fill(-1);
-  const nextTerm = new Int32Array(n + 1).fill(n);
   for (let p = n - 1; p >= 0; p--) {
-    CHECKOUT_FORCE_TOKEN.lastIndex = p;
-    nextForce[p] = CHECKOUT_FORCE_TOKEN.test(text) ? p : nextForce[p + 1];
     const c = text[p];
-    const term = !hidden[p] && (c === '\n' || c === '\r' || c === ';' || c === '&' || c === '|' || c === '<' || c === '>' || (c === '#' && (p === 0 || /\s/.test(text[p - 1]))));
+    let term = false;
+    if (!hidden[p]) {
+      if (c === '\n' || c === '\r') {
+        // a continuation: Bash backslash + LF; PowerShell backtick + LF or CR LF (odd-length run of the escape char)
+        let cont = false;
+        if (c === '\n') cont = (run[p] % 2 === 1) || (ps && text[p - 1] === '\r' && p >= 2 && run[p - 1] % 2 === 1);
+        else cont = ps && text[p + 1] === '\n' && run[p] % 2 === 1;
+        term = !cont;
+      } else if (c === ';' || c === '|') term = true;
+      else if (c === '&') term = !(text[p - 1] === '<' || text[p - 1] === '>' || text[p + 1] === '>');
+      else if (c === '#') term = p === 0 || /\s/.test(text[p - 1]);
+    }
     nextTerm[p] = term ? p : nextTerm[p + 1];
   }
-  return { nextForce, nextTerm };
+  return { nextTerm };
+}
+// nearest token start at or after each position, or -1 (one right-to-left pass).
+function nextTokenTable(text, token) {
+  const n = text.length;
+  const t = new Int32Array(n + 1).fill(-1);
+  for (let p = n - 1; p >= 0; p--) {
+    token.lastIndex = p;
+    t[p] = token.test(text) ? p : t[p + 1];
+  }
+  return t;
+}
+// Like nextWord, but also steps over a line continuation of the dialect at a word start and over redirection operators (`<`, `>`, the `&`
+// of `>&` / `<&` / `&>`); returns null at the end of the text or at any other separator. It does not stop at line ends: the readers
+// compare the word start with ctx.argEnd.
+function argWord(text, i, ps) {
+  const n = text.length;
+  for (;;) {
+    while (i < n && /\s/.test(text[i])) i++;
+    if (i >= n) return null;
+    const c = text[i];
+    if (!ps && c === '\\' && text[i + 1] === '\n') i += 2;
+    else if (ps && c === '`' && text[i + 1] === '\n') i += 2;
+    else if (ps && c === '`' && text[i + 1] === '\r' && text[i + 2] === '\n') i += 3;
+    else if (c === '<' || c === '>') { i++; if (text[i] === '&') i++; }
+    else if (c === '&' && text[i + 1] === '>') i++;
+    else break;
+  }
+  return nextWord(text, i);
+}
+// PowerShell: does the next word (before position stop) start with a backtick that ends the line? BASE read that backtick as a word, so the
+// readers that ask "is there another word" still count it (no ask is lost).
+function psContinuationAt(text, i, stop) {
+  while (i < text.length && /\s/.test(text[i])) i++;
+  return i < stop && text[i] === '`' && (text[i + 1] === '\n' || (text[i + 1] === '\r' && text[i + 2] === '\n'));
+}
+// The inner text of a whole word that is one "..." or '...' span, else null.
+function quotedContent(w) {
+  const l = w.length;
+  if (l < 2 || (w[0] !== '"' && w[0] !== "'") || w[l - 1] !== w[0] || w.indexOf(w[0], 1) !== l - 1) return null;
+  return w.slice(1, -1);
 }
 function cleanForces(text, i, ctx) {
+  const end = ctx.argEnd(i);
   for (let k = 0; k < MAX_GIT_OPTIONS; k++) {
-    const r = nextWord(text, i);
-    if (!r) return false;
+    const r = argWord(text, i, ctx.ps);
+    if (!r || r[0] >= end) return false;
     const w = text.slice(r[0], r[1]);
     i = r[1];
     if (w === '--') return false;
     if (w.startsWith('--force')) return true;
-    // git reads options after paths too: a force token anywhere later in the text asks (fail closed; a newline or `;` may sit in a quote).
-    if (w[0] !== '-') return ctx.lastCleanForce() > r[0];
+    const q = quotedContent(w);
+    if (q !== null) { const ql = shortLetters(q); if (q.startsWith('--force') || (ql !== null && /[fF]/.test(ql))) return true; }
+    // git reads options after paths too: a force token later in clean's own arguments asks (fail closed; a newline or `;` may sit in a quote).
+    if (w[0] !== '-') return ctx.tokenIn(CLEAN_FORCE_TOKEN, r[0]);
     const l = shortLetters(w);
     if (l !== null && /[fF]/.test(l)) return true;
-    if (w === '-e' || w === '--exclude') { const v = nextWord(text, i); if (!v) return false; i = v[1]; }
+    if (w === '-e' || w === '--exclude') { const v = argWord(text, i, ctx.ps); if (!v || v[0] >= end) return false; i = v[1]; }
   }
   return true;
 }
@@ -103,11 +157,11 @@ function checkoutDiscards(text, i, ctx) {
   let words = 0; // non-option words read so far (a -b value counts)
   for (let k = 0; k < MAX_GIT_OPTIONS; k++) {
     const prev = i;
-    const r = nextWord(text, i);
+    const r = argWord(text, i, ctx.ps);
     if (!r) return false;
     const w = text.slice(r[0], r[1]);
     i = r[1];
-    if (w === '--') return nextWord(text, i) !== null;
+    if (w === '--') return argWord(text, i, ctx.ps) !== null || (ctx.ps && psContinuationAt(text, i, text.length));
     if (quotedForceWord(w)) return true;
     if (w[0] === '-') {
       if (forceWord(w, 'b') || w === '--pathspec-from-file' || w.startsWith('--pathspec-from-file=')) return true;
@@ -119,7 +173,7 @@ function checkoutDiscards(text, i, ctx) {
     else if (text[i] === '<' || text[i] === '>') continue; // a redirection fd (`2>&1`), not an argument
     else if (words++, ++commits > 1) {
       // git reads options after paths too: a later force token in checkout's own arguments asks (fail closed).
-      return ctx.checkoutForceIn(r[0]);
+      return ctx.tokenIn(CHECKOUT_FORCE_TOKEN, r[0]);
     }
   }
   return true;
@@ -133,22 +187,9 @@ function forceWord(w, valueLetter) {
   const v = l.search(valueLetter === 'b' ? /[bB]/ : /[cC]/);
   return /[fF]/.test(v < 0 ? l : l.slice(0, v));
 }
-// Like nextWord, but the restore arguments also end at a newline or a comment: later lines are other commands.
-function restoreWord(text, i, ps) {
-  const n = text.length;
-  for (;;) {
-    while (i < n && /\s/.test(text[i])) {
-      if (text[i] === '\n' || text[i] === '\r') return null;
-      i++;
-    }
-    // Bash: a backslash right before a newline joins the lines, so the arguments go on.
-    if (ps === false && text[i] === '\\' && text[i + 1] === '\n') i += 2;
-    else break;
-  }
-  if (i < n && text[i] === '#') return null;
-  return nextWord(text, i);
-}
-function restoreDiscards(text, i, ps) {
+function restoreDiscards(text, i, ctx) {
+  const ps = ctx.ps;
+  const end = ctx.argEnd(i);
   let staged = false;
   let worktree = false;
   let paths = false;
@@ -156,19 +197,24 @@ function restoreDiscards(text, i, ps) {
   // hostile input must stay bounded); needing more words fails closed. After a path word a flag may only add an ask (worktree),
   // never remove one (staged), so words that are not restore's own cannot turn an ask into no decision.
   for (let k = 0; k < MAX_GIT_OPTIONS; k++) {
-    const r = restoreWord(text, i, ps);
-    if (!r) return paths && (!staged || worktree);
+    // PowerShell: a backtick that ends a line is a continuation, but a restore with nothing else after it is still read as a path (BASE read the backtick as a word).
+    if (ps && !paths && psContinuationAt(text, i, end)) paths = true;
+    const r = argWord(text, i, ps);
+    if (!r || r[0] >= end) return paths && (!staged || worktree);
     const w = text.slice(r[0], r[1]);
     i = r[1];
-    if (w === '--') return (paths || restoreWord(text, i, ps) !== null) && (!staged || worktree);
+    if (w === '--') { const x = argWord(text, i, ps); return (paths || (x !== null && x[0] < end)) && (!staged || worktree); }
     if (w[0] !== '-') {
+      // a fully quoted --worktree / -W still sets worktree; the word otherwise stays a path
+      const q = quotedContent(w);
+      if (q !== null && q[0] === '-') { const ql = shortLetters(q); if (longAbbrev(q, '--worktree') || (ql !== null && ql.split('s')[0].includes('W'))) worktree = true; }
       paths = true;
       continue;
     }
     if (w === '--staged') { if (!paths) staged = true; }
     else if (longAbbrev(w, '--worktree')) worktree = true;
     else if (w === '--pathspec-from-file' || w.startsWith('--pathspec-from-file=')) paths = true;
-    else if (w === '-s' || w === '--source') { const v = restoreWord(text, i, ps); if (!v) return false; i = v[1]; }
+    else if (w === '-s' || w === '--source') { const v = argWord(text, i, ps); if (!v || v[0] >= end) return paths && (!staged || worktree); i = v[1]; }
     else {
       // Short group: stop at `s`, the rest is its attached value (-sStaging).
       const l = shortLetters(w);
@@ -181,16 +227,22 @@ function restoreDiscards(text, i, ps) {
   }
   return true;
 }
-function switchDiscards(text, i, ps) {
+function switchDiscards(text, i, ctx) {
+  const end = ctx.argEnd(i);
   let words = 0;
   for (let k = 0; k < MAX_GIT_OPTIONS; k++) {
-    const r = restoreWord(text, i, ps);
-    if (!r) return false;
+    const r = argWord(text, i, ctx.ps);
+    if (!r || r[0] >= end) return false;
     const w = text.slice(r[0], r[1]);
     i = r[1];
     if (w === '--') return false;
-    if (quotedForceWord(w)) return true;
-    if (w[0] !== '-') { if (++words > 2) return false; continue; }
+    const q = quotedContent(w);
+    if (q !== null && (longAbbrev(q, '--discard-changes') || forceWord(q, 'c'))) return true;
+    if (w[0] !== '-') {
+      if ((text[i] === '<' || text[i] === '>') && /^(\d+|\*)$/.test(w)) continue; // a redirection fd (`2>x`), not an argument
+      if (++words > 2) return false;
+      continue;
+    }
     if (longAbbrev(w, '--discard-changes') || forceWord(w, 'c')) return true;
   }
   return true;
@@ -312,7 +364,7 @@ function gitAsk(text, ps) {
 }
 
 const isLineTerm = (c) => c === '\n' || c === '\r' || c === '\u2028' || c === '\u2029';
-const FORCE_TOKEN = /\s(--force|-f)(\s|$|\)|")/iy;
+const FORCE_TOKEN = /\s(?:(?:--force|-f)(?:\s|$|\)|")|(?:"--force"|"-f"|'--force'|'-f')(?![^\s;&|()<>"']))/iy;
 const MAIN_TOKEN = /\b(main|master)\b/iy;
 // ahead[i] = a token starts at i, or text[i] is not a line terminator and ahead[i + 1] (the old `.*` tail, in one right-to-left pass).
 function aheadTable(text, token) {
@@ -331,13 +383,19 @@ function gitScan(text, ps) {
   let budget = 4 * n + 100000; // total characters the scans may read; a pathological input runs out and asks
   let forceAhead = null;
   let mainAhead = null;
-  let cleanForceAt = null;
-  let checkoutIdx = null;
+  let argIdx = null;
+  const tables = new Map();
   const ctx = {
     ps,
-    lastCleanForce: () => (cleanForceAt ??= lastTokenIn(text, CLEAN_FORCE_TOKEN)),
-    // Is there a force token between position p and the end of checkout's arguments?
-    checkoutForceIn: (p) => { const x = (checkoutIdx ??= buildCheckoutIndex(text)); const f = x.nextForce[p]; return f !== -1 && f < x.nextTerm[p]; },
+    // End of a git subcommand's own arguments, seen from position p (shared by checkout, clean, restore, switch, reset).
+    argEnd: (p) => (argIdx ??= buildArgIndex(text, ps)).nextTerm[p],
+    // Is there a token (from nextTokenTable) from position p up to position stop?
+    tokenBetween: (token, p, stop) => {
+      let t = tables.get(token);
+      if (!t) tables.set(token, (t = nextTokenTable(text, token)));
+      return p >= 0 && t[p] !== -1 && t[p] < stop;
+    },
+    tokenIn: (token, p) => ctx.tokenBetween(token, p, ctx.argEnd(p)),
   };
   const rules = [
     [/push\b/iy, 'Force push rewrites remote history (use --force-with-lease if you must)', false, (p) => (forceAhead ??= aheadTable(text, FORCE_TOKEN))[p + 4] === 1],

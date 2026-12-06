@@ -981,3 +981,47 @@ scanTimed('grep -e with a long space run', "grep -rl -e" + ' '.repeat(KB500) + "
   scanTimed('cmd del /s repeated, harmless', 'cmd /c del /s /q C:\\temp\\*.*; '.repeat(KB500 / 29), 'allow', 'PowerShell');
   scanTimed('cmd del /s repeated, ending in a drive root', 'cmd /c del /s /q C:\\temp\\*.*; '.repeat(KB500 / 29) + 'cmd /c del /s /q C:\\*.*', 'deny', 'PowerShell');
 }
+
+// ==== #86: git rules: options after redirections, git clean argument reach, fully quoted option words ====
+{
+  const PS86 = 'PowerShell';
+  const rep86 = (s) => s.repeat(Math.ceil(KB500 / s.length));
+  const LC86 = 'local changes';
+  const UT86 = 'untracked';
+  for (const tool of ['Bash', PS86]) {
+    const asks86 = (cmds, keyword) => { for (const c of cmds) test(`#86 ${tool} ask (${keyword}): ${JSON.stringify(c)}`, () => { const r = run(c, tool); assert.strictEqual(decisionOf(r), 'ask'); assert.ok(reasonOf(r).includes(keyword), reasonOf(r)); }); };
+    // options after redirections
+    asks86([
+      'git checkout main a.js 2>x -f', 'git checkout main 2>x a.js -f', 'git checkout main a.js 2>&1 -f', 'git checkout main a.js <x --force',
+      'git switch main 2>x --discard-changes', 'git switch main 2>x -f', 'git restore --staged a.js 2>x --worktree',
+    ], LC86);
+    asks86(['git clean src 2>x -f', 'git clean src -f', 'git clean -d src -f', 'git clean src --force', 'git clean -n src 2>x -fd', 'git -C x clean src -f'], UT86);
+    if (tool === 'Bash') asks86(['git clean src \\\n-f'], UT86);
+    else asks86(['git clean src `\n-f', 'git clean src `\r\n-f'], UT86);
+    // clean's arguments end where checkout's do
+    table('allow', [
+      'git clean -n src\ntail -f log', 'git clean -n\nrm -f x', 'git clean -n src; tail -f log', 'git clean -n src && rm -f x', 'git clean -n src # -f', 'git clean -n src 2>&1 | grep -f pats',
+      'git checkout main 2>&1', 'git checkout main a.js 2>&1 | grep -f pats', 'git checkout main a.js > log; rm -f x',
+      'git switch main >x', 'git switch main 2>x; rm -f x', 'git restore --staged a.js 2>&1 && echo --worktree',
+    ], tool);
+    // fully quoted option words
+    asks86(['git clean "-f"', "git clean '-fd'", 'git clean "--force"', 'git clean src "-f"'], UT86);
+    asks86(['git reset "--hard"', "git reset '--hard' HEAD~1", 'git reset -q --hard', 'git reset HEAD~1 --hard', 'git reset --merge', 'git reset --keep HEAD~1', 'git reset -q HEAD~1 --merge', 'git reset HEAD~1 "--keep"'], 'reset');
+    asks86(['git branch "-D" x', "git branch '-D' x"], 'branch');
+    asks86(['git checkout "."', "git checkout '.'"], LC86);
+    asks86(['git restore --staged "--worktree" a.js', "git restore --staged '-W' a.js", 'git switch "--discard-changes" main', "git switch main '--discard-changes'"], LC86);
+    asks86(['git stash "drop"', "git stash 'clear'"], 'stash');
+    asks86(['git push "--force" origin feature', "git push origin feature '-f'"], 'Force push');
+    // everyday and quoted-safe forms stay quiet
+    table('allow', [
+      'git reset --soft HEAD~1', 'git reset --mixed HEAD~1', 'git reset HEAD a.js', 'git reset -q', 'git reset "--soft" HEAD~1', 'git clean "-n" src', 'git branch "-d" x',
+      'git checkout "main"', 'git switch "main"', 'git stash "pop"', "git stash 'list'", 'git push "--force-with-lease" origin feature', 'git push origin "feature"',
+    ], tool);
+    // linear on hostile input
+    timedRun('86 checkout a b 2>x repeated + -f', rep86('git checkout a b 2>x ') + '-f', 'ask', tool, LC86);
+    timedRun('86 reset x repeated + --hard', rep86('git reset x ') + '--hard', 'ask', tool, 'reset');
+    timedRun('86 clean -n x LF tail -f y LF repeated', rep86('git clean -n x\ntail -f y\n'), 'allow', tool);
+    timedRun('86 stash "x" repeated', rep86('git stash "x" '), 'allow', tool);
+    timedRun('86 switch main 2>x repeated + -f', rep86('git switch main 2>x ') + '-f', 'ask', tool, LC86);
+  }
+}
