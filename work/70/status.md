@@ -1,0 +1,4 @@
+issue: #70   lane: L   branch: 70-guard-delete-rules   base: 8a82d0b945fe9c1dc692be3adf05f9ba64cac98c
+worktree: /c/Users/Kontrabastian/Documents/projects/claude-config/.claude/worktrees/70-guard-delete-rules
+log:
+- 2026-12-06 started
