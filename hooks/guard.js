@@ -468,10 +468,12 @@ const DELETE_KINDS = {
   rdx: 'Recursive delete of a drive root',
   ri: 'Recursive force Remove-Item of a root, home or wildcard path',
   find: 'find -delete of a root, home or wildcard path',
+  cdel: 'Recursive delete of a drive root',
 };
-const TARGETS = new Set(['/', '/*', '~', '~/', '$home', '*', '.', '..', '$env:userprofile', '$env:homedrive', '$env:home', '/c', '/c/']);
-// Home spellings that stay a target with trailing separators (`$HOME\`, `~\`, `$env:USERPROFILE/`).
-const HOME_WORDS = new Set(['~', '$home', '$env:userprofile', '$env:homedrive', '$env:home']);
+// Exact lowercase target spellings. Wildcard-only words (`*`, `.*`, `*.*`, `**`) are targets too (isWildcardOnly), and so are children globs.
+const TARGETS = new Set(['/', '/*', '~', '~/', '$home', '*', '.', '..', '$env:userprofile', '$env:homedrive', '$env:home', '$env:systemdrive', '/c', '/c/']);
+// Spellings that stay a target with trailing separators (`$HOME\`, `~\`, `$env:USERPROFILE/`, `$env:SystemDrive\`) and are children-glob bases.
+const HOME_WORDS = new Set(['~', '$home', '$env:userprofile', '$env:homedrive', '$env:home', '$env:systemdrive']);
 
 function isBreakChar(c) {
   const k = c.charCodeAt(0);
@@ -483,7 +485,7 @@ function isBreakChar(c) {
     c === '{' || c === '}' || c === '<' || c === '>' || c === '`';
 }
 
-const DELETE_NAMES = [['remove-item', 'ri'], ['rmdir', 'rd'], ['rd', 'rd'], ['rm', 'rm'], ['ri', 'ri'], ['del', 'ri'], ['erase', 'ri'], ['find', 'find']];
+const DELETE_NAMES = [['remove-item', 'ri'], ['rmdir', 'rd'], ['rd', 'rd'], ['rm', 'rm'], ['ri', 'ri'], ['del', 'del'], ['erase', 'del'], ['find', 'find']];
 function deleteKind(w) {
   // A delete name that ends the word: the whole word, or after a character outside [a-z0-9_] (the regex \b boundary). Only the
   // last 16 characters are read, so a huge word costs O(1). A word that starts with "-" (docker --rm) is never a delete word.
@@ -498,7 +500,39 @@ function deleteKind(w) {
   return null;
 }
 
+// A path part with no literal character: only * ? . and bracket classes ([, one or more characters, the next ]), with at least one
+// * ? or class. One left-to-right pass (linear); a [ with no closing ] later is a literal.
+function isWildcardOnly(p) {
+  let star = false;
+  for (let i = 0; i < p.length; i++) {
+    const c = p[i];
+    if (c === '*' || c === '?') star = true;
+    else if (c === '[') {
+      const close = p.indexOf(']', i + 2);
+      if (close < 0) return false; // no closing bracket is left for any later [ either
+      i = close;
+      star = true;
+    } else if (c !== '.') return false;
+  }
+  return star;
+}
+
+// A children glob: base, one or more separators, a wildcard-only last part. Returns the base (separators stripped, maybe '') or null.
+function childrenBase(w) {
+  const s = Math.max(w.lastIndexOf('/'), w.lastIndexOf('\\'));
+  if (s < 0 || !isWildcardOnly(w.slice(s + 1))) return null;
+  let e = s;
+  while (e > 0 && (w[e - 1] === '\\' || w[e - 1] === '/')) e--;
+  return w.slice(0, e);
+}
+
 function isTarget(w, noSlash) {
+  const base = childrenBase(w);
+  if (base !== null) {
+    if (base === '') return w[0] === '/' && !noSlash; // the root; a lone PowerShell \ is the current drive's root: not a base
+    if (base === '.') return true;
+    if (base.length <= 24 && (HOME_WORDS.has(base.toLowerCase()) || isDriveRoot(base))) return true;
+  } else if (w !== '?' && w.indexOf('/') < 0 && w.indexOf('\\') < 0 && isWildcardOnly(w)) return true; // children of the current folder; a lone ? is PowerShell's Where-Object alias
   // The 24-character cap applies to the word without its trailing separators, so `$HOME` plus many `\` stays a target.
   let e = w.length;
   while (e > 1 && (w[e - 1] === '\\' || w[e - 1] === '/')) e--;
@@ -570,6 +604,12 @@ const findReaches = (run) => !!(run.hard || run.out || (run.dot && !(run.bare &&
 // Per-kind word classification: marks the run recursive / force / target.
 function markWord(kind, run, w) {
   if (kind === 'rdx') return isDriveRoot(w); // crossed rd run: only a drive root completes it
+  if (kind === 'cdel') {
+    // cmd del / erase: /s plus a drive root (or a children glob of one). No pipeline or loop carry.
+    if (w[0] === '/' && w.toLowerCase().split('/').includes('s')) run.rec = true;
+    else if (isDriveRoot(w) || isDriveRoot(childrenBase(w) ?? '')) run.target = true;
+    return run.rec && run.target;
+  }
   if (kind === 'rm') {
     if (w.length >= 3 && w[0] === '-' && w[1] === '-') {
       const name = w.length <= 11 ? w.slice(2).toLowerCase() : '';
@@ -714,7 +754,7 @@ function emptyValueFollows(text, i) {
 }
 
 function deleteDeny(text, ps) {
-  const runs = { rm: null, rd: null, ri: null, rdx: null, find: null };
+  const runs = { rm: null, rd: null, ri: null, rdx: null, find: null, cdel: null };
   let stage = newStage(); // the current pipeline stage: its command kind and which targets it named
   let pipeOpen = false; // a single | was seen and no word since: a Bash newline or a PowerShell & call operator continues the pipeline
   let pipeTarget = false; // an earlier stage of the current pipeline had a target
@@ -731,7 +771,7 @@ function deleteDeny(text, ps) {
       // rd / rmdir is cmd's `rd /s` and also PowerShell's alias of Remove-Item: it opens both runs.
       // `bare` = the bare, unquoted command word of its segment. Only such a run may close at a separator: a stored or
       // aliased delete word can run after the separator, so its run stays open (fails closed).
-      for (const k of kind === 'rd' ? ['rd', 'ri'] : [kind]) {
+      for (const k of kind === 'rd' ? ['rd', 'ri'] : kind === 'del' ? ['ri', 'cdel'] : [kind]) {
         stage.del = true;
         if (!runs[k]) runs[k] = { rec: false, force: false, target: false, bare };
         else if (!bare) runs[k].bare = false;
@@ -741,7 +781,7 @@ function deleteDeny(text, ps) {
       }
       return null;
     }
-    for (const k of ['rm', 'rd', 'ri', 'rdx', 'find']) if (runs[k] && markWord(k, runs[k], w)) return k;
+    for (const k of ['rm', 'rd', 'ri', 'rdx', 'find', 'cdel']) if (runs[k] && markWord(k, runs[k], w)) return k;
     return null;
   };
   const n = text.length;
@@ -767,6 +807,7 @@ function deleteDeny(text, ps) {
       if (!redirect && ws >= 2 && text[ws - 1] === '{' && text[ws - 2] === '$' && text[i] === '}') {
         let e = i + 1;
         while (e < n && (text[e] === '\\' || text[e] === '/')) e++;
+        if (e > i + 1) while (e < n && '*?.[]'.includes(text[e])) e++; // a wildcard tail after a separator: `${HOME}/*`
         if (e >= n || isBreakChar(text[e])) wj = '$' + w + text.slice(i + 1, e);
       }
       const k = redirect ? null : onWord(wj, bare);
