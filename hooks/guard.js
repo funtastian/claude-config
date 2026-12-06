@@ -486,7 +486,12 @@ function isFilterPattern(w, regex = false) {
     if (c === '"' || c === "'") continue;
     if (c === '[' && closeAt >= 0) {
       if (closeAt <= i) closeAt = w.indexOf(']', i + 1);
-      if (closeAt >= 0) { i = closeAt; atoms++; continue; }
+      if (closeAt >= 0) {
+        i = closeAt;
+        if (regex && (w[i + 1] === '*' || w[i + 1] === '?')) i++; // a starred class can match nothing: no atom
+        else atoms++;
+        continue;
+      }
     }
     if (regex && c === '|') return false;
     if (regex && c === '\\' && i + 1 < n) { if (w[i + 1] === '|') return false; i++; atoms++; lit = true; continue; }
@@ -610,7 +615,11 @@ function markStageWord(st, w) {
   if (st.kind === 'grep' && st.takesPat) { st.takesPat = false; if (!isFilterPattern(w, true)) st.all = true; }
   if (st.kind === 'grep' && w[0] === '-' && w.length >= 2) {
     if (w === '-e' || w === '--regexp') st.takesPat = true;
+    if (w === '--file') { st.all = true; return; } // a pattern file may hold an empty line: no filter
     if (w[1] !== '-') {
+      // a cluster that ends in e or f takes the pattern (e) or the pattern file (f) as its value
+      if (w[w.length - 1] === 'e') st.takesPat = true;
+      if (w[w.length - 1] === 'f') st.all = true;
       // GNU grep: the last of -l / -L wins; read the cluster left to right
       for (let j = 1; j < w.length; j++) { if (w[j] === 'l') st.list = true; else if (w[j] === 'L') st.list = false; else if (w[j] === 'v') st.invert = true; }
       return;
@@ -638,6 +647,15 @@ function stageReaches(st) {
   if (st.kind === 'gci') return !st.filter;
   if (st.kind === 'grep') return !(st.list && st.pattern && !st.invert && !st.all);
   return true;
+}
+
+// After an option word that ends at i: is its value empty? `=` then nothing, or an empty quote pair (after optional blanks).
+function emptyValueFollows(text, i) {
+  const n = text.length;
+  let j = i;
+  if (text[j] === '=') { j++; if (j >= n || /\s/.test(text[j])) return true; }
+  else while (j < n && (text[j] === ' ' || text[j] === '\t')) j++;
+  return (text[j] === '"' || text[j] === "'") && text[j + 1] === text[j];
 }
 
 function deleteDeny(text, ps) {
@@ -717,6 +735,8 @@ function deleteDeny(text, ps) {
         }
         const sk = wasCmd && !cmdPos && bare ? stageKindOf(w.toLowerCase(), ps) : null;
         if (sk) stage.kind = sk; else markStageWord(stage, wj);
+        // grep -e / --regexp whose value is empty or an empty quote (`-e''`, `-e ''`, `--regexp=`): the pattern matches everything
+        if (stage.kind === 'grep' && stage.takesPat && emptyValueFollows(text, i)) { stage.takesPat = false; stage.all = true; }
       }
       ws = -1;
       pipeOpen = false; commaOpen = false; held = false; nlOpen = false; heldDot = false;
@@ -731,6 +751,8 @@ function deleteDeny(text, ps) {
     if (c === '"' || c === "'") { if (quote === null) quote = c; else if (quote === c) quote = null; continue; }
     if (quote !== null) {
       // A quoted | is a regex alternation (an empty branch matches everything): words split at it, so it is judged here.
+      // Likewise a quoted ( or { (group, optional group, {0,} repeat) can make the pattern match everything: no filter.
+      if (c === '(' || c === '{') { if (stage.kind === 'grep') stage.all = true; }
       if (c === '|') {
         if (stage.kind === 'grep') stage.all = true;
         for (const f of [runs.find, stage.kind === 'find' ? stage : null]) if (f && f.expectRe) { f.negated = true; f.filter = false; }

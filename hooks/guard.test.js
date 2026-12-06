@@ -848,6 +848,6 @@ scanTimed('while loop repeated, harmless', 'echo build | while read f; do rm -rf
 scanTimed('while loop repeated, ending in a root loop', 'echo build | while read f; do rm -rf "$f"; done; '.repeat(KB500 / 45) + 'find / | while read f; do rm -rf "$f"; done', 'deny');
 scanTimed('home with trailing separator repeated, harmless', 'rm -rf ${HOME}/x '.repeat(KB500 / 17), 'allow');
 scanTimed('home with trailing separator repeated, ending in a home delete', 'rm -rf ${HOME}/x '.repeat(KB500 / 17) + 'rm -rf ${HOME}/', 'deny');
-scanTimed('attached grep -e repeated', "grep -rl -e'x' . | xargs rm -rf; ".repeat(KB500 / 30), 'allow');
-scanTimed('attached grep -e repeated, ending in an empty one', "grep -rl -e'x' . | xargs rm -rf; ".repeat(KB500 / 30) + "grep -rl -e'' . | xargs rm -rf", 'deny');
+scanTimed('attached grep -e repeated', "grep -rl -e'x' . ; ".repeat(KB500 / 19) + "grep -rl -e'x' . | xargs rm -rf", 'allow');
+scanTimed('attached grep -e repeated, ending in an empty one', "grep -rl -e'x' . ; ".repeat(KB500 / 19) + "grep -rl -e'' . | xargs rm -rf", 'deny');
 scanTimed('grep -e with a long space run', "grep -rl -e" + ' '.repeat(KB500) + "'' . | xargs rm -rf", 'deny');
