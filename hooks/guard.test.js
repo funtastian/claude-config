@@ -1017,6 +1017,19 @@ scanTimed('grep -e with a long space run', "grep -rl -e" + ' '.repeat(KB500) + "
       'git reset --soft HEAD~1', 'git reset --mixed HEAD~1', 'git reset HEAD a.js', 'git reset -q', 'git reset "--soft" HEAD~1', 'git clean "-n" src', 'git branch "-d" x',
       'git checkout "main"', 'git switch "main"', 'git stash "pop"', "git stash 'list'", 'git push "--force-with-lease" origin feature', 'git push origin "feature"',
     ], tool);
+    // everyday git commands, bare and with common tails, stay quiet
+    {
+      const everyday86 = [
+        'git checkout main', 'git checkout -b feat', 'git switch main', 'git switch -c x',
+        'git clean -n', 'git clean -nd',
+        'git reset HEAD~1', 'git reset --soft HEAD~1', 'git reset HEAD file.txt',
+        'git restore --staged a.js',
+        'git stash', 'git stash pop', 'git stash list',
+        'git push', 'git push origin feature',
+      ];
+      const tails86 = ['', ' 2>&1', ' | head', ' && npm test', ' > out.txt'];
+      table('allow', everyday86.flatMap((c) => tails86.map((t) => c + t)), tool);
+    }
     // linear on hostile input
     timedRun('86 checkout a b 2>x repeated + -f', rep86('git checkout a b 2>x ') + '-f', 'ask', tool, LC86);
     timedRun('86 reset x repeated + --hard', rep86('git reset x ') + '--hard', 'ask', tool, 'reset');
