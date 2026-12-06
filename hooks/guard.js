@@ -6,7 +6,7 @@
 // Text that only *mentions* a dangerous pattern (quoted arguments and heredoc bodies of print/search commands) is masked out
 // before matching, but only when every command in the call is such a text command. An error while masking means the
 // original command text is judged (fail closed); it never turns into a pass-through.
-// Recursive deletes (rm, rd/rmdir, Remove-Item and its aliases ri/del/erase, find -delete, and rm/Remove-Item fed by an earlier pipeline stage or find run) of a root, home or wildcard target are found only by a word scan (deleteDeny, no regex); text the scan cannot model is scanned as a whole (fails closed).
+// Recursive deletes (rm, rd/rmdir, Remove-Item and its aliases ri/del/erase, find -delete, cmd del /s of a drive root, Bash for / piped while loops with a target list, and rm/Remove-Item fed by an earlier pipeline stage or find run) of a root, home or wildcard target are found only by a word scan (deleteDeny, no regex); text the scan cannot model is scanned as a whole (fails closed).
 
 const R = (s) => new RegExp(s, 'i'); // PowerShell -match is case-insensitive
 
@@ -461,7 +461,7 @@ const deny = [
 // `deleteDeny(text, ps)` returns a deny reason or null. It reads the text once, left to right, as a stream of words and does not
 // care where commands start: quotes, commas, `=`, parentheses, braces, redirects, separators and backticks are only word breaks,
 // so words inside quotes, subshells and substitutions are seen. A delete word (rm, rd, rmdir, Remove-Item, ri, del, erase, find) opens a "run" for its
-// kind; every later word marks the run recursive, force or target; a complete run denies. Pipeline carry: an rm/ri delete word takes a target named earlier in the same | pipeline (in unclean text: anywhere earlier); a find run with a target hands it to an rm inside it (-exec rm). A . that a filter narrows (a filtered bare find run, or a find / grep -l / Get-ChildItem -Include stage) is not handed on. Only tiny regexes on bounded strings run in the loop.
+// kind; every later word marks the run recursive, force or target; a complete run denies. Pipeline carry: an rm/ri delete word takes a target named earlier in the same | pipeline (in unclean text: anywhere earlier); a find run with a target hands it to an rm inside it (-exec rm). A Bash loop (a piped while, or a for whose list holds a target) hands its target to every rm in its body. A cmd del / erase run with /s completes on a drive root. A . that a filter narrows (a filtered bare find run, or a find / grep -l / Get-ChildItem -Include stage) is not handed on. Only tiny regexes on bounded strings run in the loop.
 const DELETE_KINDS = {
   rm: 'Recursive force delete of a root, home or wildcard path',
   rd: 'Recursive delete of a drive root',
@@ -764,7 +764,8 @@ function deleteDeny(text, ps) {
   let heldDot = false; // PowerShell: the statement before a newline ended in a filtered . (a leading | hands it to the next stage)
   let pendingDot = false; // the previous stage named a filtered . and is not yet consumed by a delete stage
   let loopDepth = 0; // Bash: depth of the `while` loop(s) a pipe fed with a target, up to their `done`: every rm / Remove-Item in the body gets that target
-  let loopArmed = false; // the piped while head ended: the next `do` opens the body (depth 1)
+  let loopArmed = false; // the piped while head, or a for head whose list holds a target, ended: the next `do` opens the body (depth 1)
+  let afterKw = false; // the previous word was a do / then / else at command position: a `for` right after it is a loop head
   const onWord = (w, bare) => {
     const kind = deleteKind(w);
     if (kind) {
@@ -822,6 +823,12 @@ function deleteDeny(text, ps) {
         else cmdPos = false;
       }
       if (!redirect) {
+        if (clean && quote === null && !ps) {
+          const lw = w.toLowerCase();
+          const wasAfter = afterKw;
+          afterKw = wasCmd && !cmdPos && (lw === 'do' || lw === 'then' || lw === 'else');
+          if (lw === 'for' && ((wasCmd && !cmdPos) || wasAfter)) stage.forList = true; // its list words mark stage.hard / stage.dot
+        }
         if (wasCmd && clean && quote === null && !ps) {
           const lw = w.toLowerCase();
           if (lw === 'while' && !cmdPos) stage.loop = true;
@@ -883,6 +890,8 @@ function deleteDeny(text, ps) {
         }
         // `... | while read f; do rm ...; done`: the loop head ends here; its piped target now reaches the body.
         if (stage.loop && pipeTarget && loopDepth === 0) loopArmed = true;
+        // `for f in /*; do rm ...; done`: the list holds a target, so every rm in the body gets it.
+        if (stage.forList && stageReaches(stage) && loopDepth === 0) loopArmed = true;
         pipeTarget = false; stage = newStage(); pendingDot = false;
       }
       if (runs.find && runs.find.bare) runs.find = null;
