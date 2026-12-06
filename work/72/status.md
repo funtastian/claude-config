@@ -9,3 +9,5 @@ log:
 - 2026-12-06 tester pass 10/10; reviewer dispatched
 - 2026-12-06 reviewer round 1 97K changes-requested (1 important)
 - 2026-12-06 dev round 2 dispatched
+- 2026-12-06 dev round 2 38K
+- 2026-12-06 reviewer round 2 dispatched
