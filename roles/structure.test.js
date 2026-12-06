@@ -376,3 +376,39 @@ test('SM resume rules: existing plan.md skips the BA, answered needs-you re-disp
   assert.match(sec, /latest comment by the repo owner after the park comment/);
   assert.match(sec, /dispatch the BA with those as ANSWERS/);
 });
+
+// #67: shared lean standard
+const leanRoles = ['ba', 'explorer', 'architect', 'dev', 'tester', 'reviewer'];
+
+test('lean standard is one short file with the four sections and the scope guard', () => {
+  const t = read('ref/lean.md');
+  assert.ok(t.split(/\s+/).length < 1500, 'under 1,500 words');
+  for (const h of ['## Simplicity', '## Reuse', '## Performance and memory', '## UX']) assert.ok(t.includes(h), h);
+  assert.match(t, /only where the issue touches/i);
+  assert.match(t, /nothing beyond the acceptance criteria/i);
+  assert.match(t, /loading, empty and error/i);
+  assert.match(t, /2 to 4 times/i);
+});
+
+for (const role of leanRoles) {
+  test(`${role} points to the lean standard without copying it`, () => {
+    const t = read(`${role}/agent.md`);
+    assert.ok(t.includes('${CLAUDE_PLUGIN_ROOT}/ref/lean.md'), 'references lean.md');
+    assert.ok(!t.includes('## Simplicity') && !t.includes('## UX'), 'no copied sections');
+  });
+}
+
+test('lean steps of BA, Explorer, Architect, Dev, Tester and Reviewer', () => {
+  assert.match(read('ba/agent.md'), /loading, empty or error/i);
+  assert.match(read('ba/agent.md'), /criterion with a number/i);
+  assert.match(read('explorer/agent.md'), /already does part/i);
+  assert.match(read('explorer/agent.md'), /## Reuse/);
+  assert.match(read('architect/agent.md'), /reuse/i);
+  assert.match(read('dev/agent.md'), /dead code/i);
+  assert.match(read('dev/agent.md'), /reuse/i);
+  assert.match(read('tester/agent.md'), /stated number/i);
+  const r = read('reviewer/agent.md') + read('reviewer/ref/review.md');
+  assert.match(r, /\*\*Lean\*\*/);
+  assert.match(read('reviewer/ref/review.md'), /## Lean axis/);
+  assert.match(read('reviewer/ref/review.md'), /already in the repo/i);
+});

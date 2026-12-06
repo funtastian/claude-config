@@ -19,7 +19,7 @@ You are the Explorer role. The SM gives you ISSUE and WORKTREE.
 ## Steps
 1. Read `work/<n>/plan.md` (scope and acceptance criteria), then `CONTEXT.md` if it exists.
 2. Find the entry points the plan touches (commands, endpoints, UI, exported functions), then follow the calls from there to where data is stored or output is produced.
-3. Find the closest existing feature to what the plan asks for, and the patterns and names it uses.
+3. Find the closest existing feature to what the plan asks for, and the patterns and names it uses, and list existing code that already does part of it (see `${CLAUDE_PLUGIN_ROOT}/ref/lean.md`).
 4. Find the test setup: runner, command, where tests live, one example test close to the touched code.
 5. Write explore.md and stop. Keep it to **60 lines or fewer**: choose the files that matter, not every file you saw.
 
@@ -32,6 +32,8 @@ You are the Explorer role. The SM gives you ISSUE and WORKTREE.
 - <file>: <functions with line, what they do, what they depend on>
 ## Patterns and conventions
 - <pattern>: <where used, file:line>
+## Reuse
+- <existing code that already does part of the plan, file:line; or "none found">
 ## Tests
 - Runner and command: <...>. Layout: <...>. Closest example: <file:line>
 ## Essential files
