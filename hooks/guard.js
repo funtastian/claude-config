@@ -23,19 +23,21 @@ const MAX_GIT_OPTIONS = 12;
 // The two push rules (force, main/master) come first in gitScan, with a lookahead table instead of `.*`.
 const gitRules = [
   [new RegExp(String.raw`reset\s+--hard\b`, 'iy'), 'git reset --hard discards uncommitted work'],
-  [/clean\s/iy, 'git clean -f permanently deletes untracked files', false, (text, end) => cleanForces(text, end)],
+  [/clean\s/iy, 'git clean -f permanently deletes untracked files', false, (text, end, ctx) => cleanForces(text, end, ctx)],
   // Case-sensitive on purpose: -D force-deletes, lowercase -d is the safe delete (and only a lowercase `git`).
   [new RegExp(String.raw`branch\s+-D\b`, 'y'), 'Force-deleting a branch', true],
   [new RegExp(String.raw`(checkout|restore)\s+(--\s+)?\.(\s|$|\)|")`, 'iy'), 'Discarding all local changes'],
   [/checkout\s/iy, 'Discarding local changes to files', false, (text, end) => checkoutDiscards(text, end)],
-  [/restore\s/iy, 'Discarding local changes to files', false, (text, end) => restoreDiscards(text, end)],
+  [/restore\s/iy, 'Discarding local changes to files', false, (text, end, ctx) => restoreDiscards(text, end, ctx.ps)],
+  [/switch\s/iy, 'git switch --discard-changes / --force discards local changes', false, (text, end, ctx) => switchDiscards(text, end, ctx.ps)],
+  [/stash\s+(drop|clear)\b/iy, 'git stash drop / clear permanently deletes stashed changes'],
 ];
 // Argument readers for the rules above: read the words after the keyword (at most MAX_GIT_OPTIONS of them; needing more fails closed
 // and the rule fires). A word ends at whitespace or a command separator; a separator or the end of the text ends the arguments.
 const isSep = (c) => c === ';' || c === '&' || c === '|' || c === '(' || c === ')' || c === '<' || c === '>';
 function nextWord(text, i) {
   const n = text.length;
-  // Same whitespace class as the regex rules (`\s`): PowerShell also splits words at Unicode spaces such as NBSP.
+  // Same whitespace class as the regex rules (`\s`).
   while (i < n && /\s/.test(text[i])) i++;
   if (i >= n || isSep(text[i])) return null;
   let e = i;
@@ -43,7 +45,17 @@ function nextWord(text, i) {
   return [i, e];
 }
 const shortLetters = (w) => { const m = /^-([a-zA-Z]*)/.exec(w); return w[1] !== '-' && m ? m[1] : null; };
-function cleanForces(text, i) {
+// A clean force token: one whitespace char, then `--force` or `-` + letters other than f/F + f/F (a short group holding f).
+const CLEAN_FORCE_TOKEN = /\s(?:--force|-[a-eg-zA-EG-Z]*[fF])/y;
+// Start index of the last clean force token in the text, or -1 (scanned right to left, once per text, by ctx.lastCleanForce).
+function lastCleanForceIn(text) {
+  for (let p = text.length - 1; p >= 0; p--) {
+    CLEAN_FORCE_TOKEN.lastIndex = p;
+    if (CLEAN_FORCE_TOKEN.test(text)) return p;
+  }
+  return -1;
+}
+function cleanForces(text, i, ctx) {
   for (let k = 0; k < MAX_GIT_OPTIONS; k++) {
     const r = nextWord(text, i);
     if (!r) return false;
@@ -51,7 +63,8 @@ function cleanForces(text, i) {
     i = r[1];
     if (w === '--') return false;
     if (w.startsWith('--force')) return true;
-    if (w[0] !== '-') return false;
+    // git reads options after paths too: a force token anywhere later in the text asks (fail closed; a newline or `;` may sit in a quote).
+    if (w[0] !== '-') return ctx.lastCleanForce() > r[0];
     const l = shortLetters(w);
     if (l !== null && /[fF]/.test(l)) return true;
     if (w === '-e' || w === '--exclude') { const v = nextWord(text, i); if (!v) return false; i = v[1]; }
@@ -66,21 +79,37 @@ function checkoutDiscards(text, i) {
     const w = text.slice(r[0], r[1]);
     i = r[1];
     if (w === '--') return nextWord(text, i) !== null;
-    if (w[0] !== '-' && ++commits > 1) return false;
+    if (w[0] === '-') {
+      if (forceWord(w, 'b')) return true;
+    } else if (++commits > 1) return false;
   }
   return true;
 }
+// -f, a long option of 3+ characters that --force starts with, or a short group with f before the value-taking letter.
+const longAbbrev = (w, full) => w.length >= 3 && w[1] === '-' && full.startsWith(w);
+function forceWord(w, valueLetter) {
+  if (longAbbrev(w, '--force')) return true;
+  const l = shortLetters(w);
+  if (l === null) return false;
+  const v = l.search(valueLetter === 'b' ? /[bB]/ : /[cC]/);
+  return /[fF]/.test(v < 0 ? l : l.slice(0, v));
+}
 // Like nextWord, but the restore arguments also end at a newline or a comment: later lines are other commands.
-function restoreWord(text, i) {
+function restoreWord(text, i, ps) {
   const n = text.length;
-  while (i < n && /\s/.test(text[i])) {
-    if (text[i] === '\n' || text[i] === '\r') return null;
-    i++;
+  for (;;) {
+    while (i < n && /\s/.test(text[i])) {
+      if (text[i] === '\n' || text[i] === '\r') return null;
+      i++;
+    }
+    // Bash: a backslash right before a newline joins the lines, so the arguments go on.
+    if (ps === false && text[i] === '\\' && text[i + 1] === '\n') i += 2;
+    else break;
   }
   if (i < n && text[i] === '#') return null;
   return nextWord(text, i);
 }
-function restoreDiscards(text, i) {
+function restoreDiscards(text, i, ps) {
   let staged = false;
   let worktree = false;
   let paths = false;
@@ -88,18 +117,19 @@ function restoreDiscards(text, i) {
   // hostile input must stay bounded); needing more words fails closed. After a path word a flag may only add an ask (worktree),
   // never remove one (staged), so words that are not restore's own cannot turn an ask into no decision.
   for (let k = 0; k < MAX_GIT_OPTIONS; k++) {
-    const r = restoreWord(text, i);
+    const r = restoreWord(text, i, ps);
     if (!r) return paths && (!staged || worktree);
     const w = text.slice(r[0], r[1]);
     i = r[1];
-    if (w === '--') return (paths || restoreWord(text, i) !== null) && (!staged || worktree);
+    if (w === '--') return (paths || restoreWord(text, i, ps) !== null) && (!staged || worktree);
     if (w[0] !== '-') {
       paths = true;
       continue;
     }
     if (w === '--staged') { if (!paths) staged = true; }
-    else if (w === '--worktree') worktree = true;
-    else if (w === '-s' || w === '--source') { const v = restoreWord(text, i); if (!v) return false; i = v[1]; }
+    else if (longAbbrev(w, '--worktree')) worktree = true;
+    else if (w === '--pathspec-from-file' || w.startsWith('--pathspec-from-file=')) paths = true;
+    else if (w === '-s' || w === '--source') { const v = restoreWord(text, i, ps); if (!v) return false; i = v[1]; }
     else {
       // Short group: stop at `s`, the rest is its attached value (-sStaging).
       const l = shortLetters(w);
@@ -112,8 +142,20 @@ function restoreDiscards(text, i) {
   }
   return true;
 }
+function switchDiscards(text, i, ps) {
+  let words = 0;
+  for (let k = 0; k < MAX_GIT_OPTIONS; k++) {
+    const r = restoreWord(text, i, ps);
+    if (!r) return false;
+    const w = text.slice(r[0], r[1]);
+    i = r[1];
+    if (w === '--') return false;
+    if (w[0] !== '-') { if (++words > 2) return false; continue; }
+    if (longAbbrev(w, '--discard-changes') || forceWord(w, 'c')) return true;
+  }
+  return true;
+}
 const isSpace = (c) => c === ' ' || c === '\t' || c === '\n' || c === '\r' || c === '\v' || c === '\f';
-
 // End index of the word starting at i, or -1 if it cannot be parsed (unterminated quote, $( without ")" ).
 // Bash: backslash escapes any next character, a backtick pair is a substitution. PowerShell: backtick escapes, backslash is plain.
 function gitWordEnd(s, i, ps, limit) {
@@ -210,7 +252,7 @@ function quoteIdiomView(text) {
 }
 
 // Returns the reason to ask about, or null. The original text is scanned first; the joined view, then the quote-idiom view, only if the earlier ones give no reason.
-function gitAsk(text, ps) {
+function gitAskChain(text, ps) {
   const why = gitScan(text, ps);
   if (why) return why;
   const joined = joinContinuations(text, ps);
@@ -218,6 +260,15 @@ function gitAsk(text, ps) {
   if (why2) return why2;
   const idiom = quoteIdiomView(joined);
   return idiom === joined ? null : gitScan(idiom, ps);
+}
+// PowerShell space view: same length, every char PowerShell's tokenizer reads as a word break (NBSP, U+0085, Unicode separators;
+// not U+FEFF) becomes a space. Scanned as an extra view, so a Unicode space inside an option value never hides the real subcommand.
+const PS_BREAKS = /[\u00A0\u0085\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]/g;
+function gitAsk(text, ps) {
+  const why = gitAskChain(text, ps);
+  if (why) return why;
+  const view = text.replace(PS_BREAKS, ' ');
+  return view === text ? null : gitAskChain(view, ps);
 }
 
 const isLineTerm = (c) => c === '\n' || c === '\r' || c === '\u2028' || c === '\u2029';
@@ -240,10 +291,12 @@ function gitScan(text, ps) {
   let budget = 4 * n + 100000; // total characters the scans may read; a pathological input runs out and asks
   let forceAhead = null;
   let mainAhead = null;
+  let cleanForceAt = null;
+  const ctx = { ps, lastCleanForce: () => (cleanForceAt ??= lastCleanForceIn(text)) };
   const rules = [
     [/push\b/iy, 'Force push rewrites remote history (use --force-with-lease if you must)', false, (p) => (forceAhead ??= aheadTable(text, FORCE_TOKEN))[p + 4] === 1],
     [/push\b/iy, 'Pushing directly to main/master', false, (p) => (mainAhead ??= aheadTable(text, MAIN_TOKEN))[p + 4] === 1],
-    ...gitRules.map(([re, why, lowerOnly, args]) => [re, why, lowerOnly, args ? (() => args(text, re.lastIndex)) : null]),
+    ...gitRules.map(([re, why, lowerOnly, args]) => [re, why, lowerOnly, args ? (() => args(text, re.lastIndex, ctx)) : null]),
   ];
   // Quoted git mention (clean text only): a match that is a whole quoted word without `$` is read only up to its closing quote.
   let clean = null;
@@ -1062,6 +1115,8 @@ function maskPowerShell(cmd) {
 }
 
 let raw = '';
+// Decode as UTF-8 across chunk boundaries (a multi-byte character split between two chunks must not become U+FFFD).
+process.stdin.setEncoding('utf8');
 process.stdin.on('data', (d) => (raw += d)).on('end', () => {
   let input;
   try { input = JSON.parse(raw); } catch { return; }
