@@ -220,7 +220,11 @@ function isCleanText(text, ps) {
   return quote === null;
 }
 
-const PREFIX_WORDS = new Set(['sudo', 'env', 'command', 'git']);
+// Words that keep command position for the next word. All of them run what follows at once and store nothing for later.
+const PREFIX_WORDS = new Set(['sudo', 'env', 'command', 'git', 'time', 'nice', 'nohup', 'doas', 'exec']);
+// git global options: with a separate value (-C <path>) or standalone / `=` form; they stay in the prefix after `git`.
+const GIT_OPT_VALUE = new Set(['-c', '--git-dir', '--work-tree', '--namespace']);
+const GIT_OPT_FLAG = /^(-p|--no-pager|--paginate|--no-replace-objects|--bare|--no-optional-locks|--(git-dir|work-tree|namespace)=.*)$/i;
 function deleteDeny(text, ps) {
   const runs = { rm: null, rd: null, ri: null, rdx: null };
   const onWord = (w, bare) => {
@@ -242,7 +246,10 @@ function deleteDeny(text, ps) {
   const clean = isCleanText(text, ps);
   let quote = null;
   let ws = -1;
-  let cmdPos = true; // no word yet in this segment, apart from sudo / env / command prefixes
+  let gitOpts = false; // right after `git` (and its options): the next word may be a global option
+  let valueEnd = -1; // end of the last git option value
+  let optValue = false; // the previous word was a git option that takes a separate value
+  let cmdPos = true; // no word yet in this segment, apart from prefix words (PREFIX_WORDS, git global options)
   for (let i = 0; i <= n; i++) {
     if (i < n && !isBreakChar(text[i])) { if (ws < 0) ws = i; continue; }
     if (ws >= 0) {
@@ -253,7 +260,15 @@ function deleteDeny(text, ps) {
       const nq = (ch) => ch === undefined || (ch !== '"' && ch !== "'" && ch !== '=');
       const bare = clean && quote === null && cmdPos && nq(text[ws - 1]) && nq(text[i]);
       const k = redirect ? null : onWord(w, bare);
-      if (cmdPos && !PREFIX_WORDS.has(w.toLowerCase())) cmdPos = false;
+      if (cmdPos) {
+        const lw = w.toLowerCase();
+        if (optValue) { optValue = false; valueEnd = i; }
+        else if (valueEnd >= 0 && text[ws - 1] === '=' && ws - 1 === valueEnd) valueEnd = i; // `-c name=value`: `=` splits the value into words
+        else if (gitOpts && (w === '-C' || GIT_OPT_VALUE.has(lw))) optValue = true;
+        else if (gitOpts && GIT_OPT_FLAG.test(w)) { /* stays in the prefix */ }
+        else if (PREFIX_WORDS.has(lw)) gitOpts = lw === 'git';
+        else cmdPos = false;
+      }
       ws = -1;
       if (k) return DELETE_KINDS[k];
     }
@@ -264,7 +279,7 @@ function deleteDeny(text, ps) {
     const sep = c === ';' || (c === '|' && text[i - 1] !== '>') || (c === '\n' && !ps) ||
       (c === '&' && !'<>'.includes(text[i - 1] ?? 'x') && !'<>'.includes(text[i + 1] ?? 'x'));
     if (sep) {
-      cmdPos = true;
+      cmdPos = true; gitOpts = false; optValue = false; valueEnd = -1;
       if (runs.rm && runs.rm.bare) runs.rm = null;
       if (runs.ri && runs.ri.bare) runs.ri = null;
       if (c === '\n') { if (runs.rd && runs.rd.bare) runs.rd = null; runs.rdx = null; }

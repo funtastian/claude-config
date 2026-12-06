@@ -18,6 +18,11 @@
 - The PowerShell `rd`/`rmdir` alias is denied with the Remove-Item reason text ("Recursive force Remove-Item of a root, home or wildcard path"). AC8 only requires deny.
 - The `*>` exception applies only to a word that is exactly `*`, stands at the start of the text or right after whitespace, and is directly followed by `>`, and only in PowerShell. `"*">x`, `,*>x` and `;*>x` keep `*` as a target (fail closed).
 
+## Accepted S5 deviations (round 3)
+- A delete word that is not bare (not first in its segment after prefix words, or quoted, or next to `=`) keeps its run open across separators, so it fails closed. Ordinary commands that merely contain the word `rm` (`docker rm`, `npm rm`, `pnpm rm`, a quoted `rm` in a message) therefore also stay open: `docker rm -f web; cp -r conf .` is deny (BASE allowed it). Accepted under the false-negative-over-false-positive stance; pinned by a deny row.
+- Prefix words that keep command position: sudo, env, command, git (with its global options -C, -c, --git-dir, --work-tree, --namespace, --no-pager and similar), and the exec-now wrappers time, nice, nohup, doas, exec. None of them stores a word for later.
+- Two extras beyond the listed false positives are not pinned by a row: `rd /s /q x` NL `C:` is now allow (the regex's one-newline spill is gone) and `x --rm -rf /` is allow (the delete word is not at the end of a plain word boundary).
+
 ## Knowledge candidates
 **Delete run**: the state the delete scan keeps after a delete word (rm, rd/rmdir, Remove-Item): recursive, force and target flags, filled by later words and closed at a trusted separator in clean text. A complete run denies.
 _Avoid_: match, hit (seen: hooks/guard.js:133-137, issue #70)
