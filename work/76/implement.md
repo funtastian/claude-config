@@ -24,6 +24,11 @@ Round 2: `git restore --staged x ` repeated now asks (was allow in round 1): the
 - [Critical] nextWord ASCII-only whitespace → fixed: `nextWord` uses `/\s/`; rows for NBSP, em space, ideographic space, U+FEFF (`\u` escapes) on both tools, `sameAsk` against `git clean -f`.
 - [Minor] restore options after the path → fixed: `--worktree`/`-W` after a path asks; `--staged a.js`, `a.js --staged` still allow; rows on both tools.
 
+## Review round 3
+- Critical (later words set staged) -> fixed: after a path word only worktree can be set; restore arguments end at newline, `#` (also `;`, `&&`, `|` via nextWord). Rows added on both tools; `git restore a.js --staged` now asks.
+- Minor split line -> fixed. Minor u-escapes in Unicode rows -> fixed. Minor `-sStaging` -> fixed: short group stops at `s`.
+- Verification: node --test hooks/guard.test.js -> 702 pass, 0 fail (65 s, timing rows included).
+
 ## Knowledge candidates
 - Git view: one text the git scan reads in turn (original, joined, quote-idiom); a later view only adds asks (seen: guard.js gitAsk)
 - Argument check: keyword matched at a word position, then a bounded word reader decides (seen: guard.js gitRules)
