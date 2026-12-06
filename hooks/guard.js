@@ -6,9 +6,8 @@
 // Text that only *mentions* a dangerous pattern (quoted arguments and heredoc bodies of print/search commands) is masked out
 // before matching, but only when every command in the call is such a text command. An error while masking means the
 // original command text is judged (fail closed); it never turns into a pass-through.
-// Recursive deletes (rm, rd/rmdir, Remove-Item) of a root or home target are found by a word scan (deleteDeny); text the scan cannot model is scanned as a whole (fails closed).
+// Recursive deletes (rm, rd/rmdir, Remove-Item) of a root or home target are found only by a word scan (deleteDeny, no regex); text the scan cannot model is scanned as a whole (fails closed).
 
-const dangerTarget = String.raw`(\s|=|^)("|')?(/|~|~/|\$HOME|\$env:USERPROFILE|\$env:HOMEDRIVE|\*|\.|\.\.|[A-Za-z]:\\?|[A-Za-z]:/|/c/?|/\*)("|')?(\s|;|&|\||$)`;
 const R = (s) => new RegExp(s, 'i'); // PowerShell -match is case-insensitive
 
 // ---- git global options ------------------------------------------------------------------------------------------
@@ -122,7 +121,6 @@ function gitAsk(text, ps) {
 }
 
 const deny = [
-  [R(String.raw`\b(rd|rmdir)\s+/s\b.*\s[A-Za-z]:\\?(\s|$)`), 'Recursive delete of a drive root'],
   [R(String.raw`(^|[;&|]\s*)format(\.com)?\s+[A-Za-z]:|\b(Format-Volume|Clear-Disk|Initialize-Disk)\b|(^|[;&|]\s*)diskpart\b`), 'Disk formatting / partitioning'],
   [R(String.raw`\bmkfs(\.\w+)?\b|\bdd\s+.*of=/dev/`), 'Overwriting a disk device'],
   [R(String.raw`:\(\)\s*\{\s*:\|:&\s*\};:`), 'Fork bomb'],
@@ -136,6 +134,7 @@ const deny = [
 const DELETE_KINDS = {
   rm: 'Recursive force delete of a root, home or wildcard path',
   rd: 'Recursive delete of a drive root',
+  rdx: 'Recursive delete of a drive root',
   ri: 'Recursive force Remove-Item of a root, home or wildcard path',
 };
 const TARGETS = new Set(['/', '/*', '~', '~/', '$home', '*', '.', '..', '$env:userprofile', '$env:homedrive', '/c', '/c/']);
@@ -174,6 +173,7 @@ function isTarget(w, noSlash) {
 
 // Per-kind word classification: marks the run recursive / force / target.
 function markWord(kind, run, w) {
+  if (kind === 'rdx') return w.length <= 3 && /^[a-z]:\\?$/i.test(w); // crossed rd run: only a drive root completes it
   if (kind === 'rm') {
     if (w.length >= 3 && w[0] === '-' && w[1] === '-') {
       const name = w.length <= 11 ? w.slice(2).toLowerCase() : '';
@@ -221,7 +221,7 @@ function isCleanText(text, ps) {
 }
 
 function deleteDeny(text, ps) {
-  const runs = { rm: null, rd: null, ri: null };
+  const runs = { rm: null, rd: null, ri: null, rdx: null };
   const onWord = (w) => {
     const kind = deleteKind(w);
     if (kind) {
@@ -229,7 +229,7 @@ function deleteDeny(text, ps) {
       for (const k of kind === 'rd' ? ['rd', 'ri'] : [kind]) if (!runs[k]) runs[k] = { rec: false, force: false, target: false };
       return null;
     }
-    for (const k of ['rm', 'rd', 'ri']) if (runs[k] && markWord(k, runs[k], w)) return k;
+    for (const k of ['rm', 'rd', 'ri', 'rdx']) if (runs[k] && markWord(k, runs[k], w)) return k;
     return null;
   };
   const n = text.length;
@@ -252,7 +252,15 @@ function deleteDeny(text, ps) {
     if (quote !== null) continue;
     const sep = c === ';' || (c === '|' && text[i - 1] !== '>') || (c === '\n' && !ps) ||
       (c === '&' && !'<>'.includes(text[i - 1] ?? 'x') && !'<>'.includes(text[i + 1] ?? 'x'));
-    if (sep) { runs.rm = null; runs.ri = null; if (c !== ';') runs.rd = null; }
+    if (sep) {
+      runs.rm = null; runs.ri = null;
+      if (c === '\n') { runs.rd = null; runs.rdx = null; }
+      else if (c !== ';') {
+        // A cmd `rd /s` that crosses & or | keeps denying a drive root later on the line (crossed run).
+        if (runs.rdx || (runs.rd && runs.rd.rec)) runs.rdx = { rec: true, force: true, target: false };
+        runs.rd = null;
+      }
+    }
   }
   return null;
 }

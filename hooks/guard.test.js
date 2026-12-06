@@ -424,5 +424,12 @@ table('allow', ['rd -Recurse -Force .\\build', 'rmdir .\\build'], 'PowerShell');
 const RDP = 'rd -Recurse -Force x ';
 scanTimed('PowerShell rd repeated, harmless target (AC2)', RDP.repeat(KB500 / RDP.length), 'allow', 'PowerShell');
 scanTimed('PowerShell rd repeated, ending in a root (AC2)', RDP.repeat(KB500 / RDP.length) + 'rd -Recurse -Force C:\\', 'deny', 'PowerShell');
+// ---- #70 task 5: cmd rd /s is judged by the scan only; a crossed run (after & or |) still denies a drive root
+const RDC = 'rd /s /q x ';
+scanTimed('cmd rd repeated, harmless target (AC2)', RDC.repeat(KB500 / RDC.length), 'allow');
+scanTimed('cmd rd repeated, ending in a root (AC2)', RDC.repeat(KB500 / RDC.length) + 'rd /s /q C:\\', 'deny');
+table('deny', ['rd /s /q x && dir D:', 'rd /s /q x && rd /s /q .']);
+table('deny', ['rd /s /q x | dir C:\\'], 'PowerShell');
+table('allow', ['rd /s /q build && cd ..']);
 scanTimed('rm repeated, harmless target (AC2)', RM.repeat(KB500 / RM.length), 'allow');
 scanTimed('rm repeated, ending in a root (AC2)', RM.repeat(KB500 / RM.length) + 'rm -rf /', 'deny');
