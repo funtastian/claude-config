@@ -7,3 +7,4 @@ log:
 - 2026-12-06 dev round 1 45K; tester round 1 23K pass 8/10 (AC9 one-time diff check, AC3 reduced by user); reviewer dispatched
 - 2026-12-06 reviewer round 1 41K changes-requested (PO/Release pointers useless; explorer template); dev round 2 dispatched
 - 2026-12-06 dev round 2; reviewer round 2 dispatched
+- 2026-12-06 reviewer approved; shipped
