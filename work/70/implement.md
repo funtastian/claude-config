@@ -10,10 +10,16 @@ The three delete regexes (rm, Remove-Item, cmd rd/rmdir) are gone from the guard
 - cmd `rd /s /q` 500 KB pair; crossed run pins (`& dir D:`, `| dir C:\`, `&& rd /s /q .`, allow `&& cd ..`) → task 5 rows (red → green)
 
 ## Verification
-node --test hooks/ → 440 passed, 0 failed
+node --test hooks/ → 451 passed, 0 failed
 
 ## Deviations
-none (task 1 has the harmless 500 KB row twice, labelled AC1 and AC2, as the plan lists both)
+none (the duplicate AC2 harmless Remove-Item timing row was dropped in round 2; the AC1 row covers it)
+
+## Review round 2
+- F1 Critical (`*>` inside quotes) → fixed: redirect exemption needs clean text and no open quote; 3 deny rows added (red first).
+- F2 Critical (stored/aliased delete word) → fixed with the simple rule: a run closes at a separator only if its delete word was bare (clean text, unquoted, not next to `=`, first word of its segment after sudo/env/command/git prefixes); any other delete word keeps the run open. `git` is a prefix so `git rm ... && git push -f` still closes. 5 deny rows + 2 allow rows added.
+- F3 Important (switch word > 16 chars) → fixed: dropped the length cap in the rd switch check; 2 deny rows added.
+- Minor comment "No regex runs in the loop" → fixed. Minor duplicate AC1/AC2 timing row → fixed (removed). Other minors (row placement, unpinned S5 extras) → not done.
 
 ## Knowledge candidates
 - Delete run: scan state after a delete word (rm, rd/rmdir, Remove-Item), closed at a trusted separator in clean text (seen: hooks/guard.js)

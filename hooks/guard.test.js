@@ -394,7 +394,6 @@ scanTimed('Remove-Item -Force and many separators', 'Remove-Item -Force x' + ' ;
 // ---- #70 task 1: Remove-Item rule is linear and stops at separators
 const RI = 'Remove-Item -Recurse -Force x ';
 scanTimed('Remove-Item repeated, harmless target (AC1)', RI.repeat(KB500 / RI.length), 'allow', 'PowerShell');
-scanTimed('Remove-Item repeated, harmless target (AC2)', RI.repeat(KB500 / RI.length), 'allow', 'PowerShell');
 scanTimed('Remove-Item repeated, ending in a root (AC2)', RI.repeat(KB500 / RI.length) + 'Remove-Item -Recurse -Force C:\\', 'deny', 'PowerShell');
 table('allow', [
   'Remove-Item -Recurse -Force x; Get-ChildItem C:\\',
@@ -433,3 +432,14 @@ table('deny', ['rd /s /q x | dir C:\\'], 'PowerShell');
 table('allow', ['rd /s /q build && cd ..']);
 scanTimed('rm repeated, harmless target (AC2)', RM.repeat(KB500 / RM.length), 'allow');
 scanTimed('rm repeated, ending in a root (AC2)', RM.repeat(KB500 / RM.length) + 'rm -rf /', 'deny');
+
+// ---- #70 round 2: findings F1-F3
+// F1: `*>` is only the redirect operator outside quotes; in a quoted inner bash command `*` is a glob
+table('deny', ["bash -c 'rm -rf *>/dev/null'", 'bash -c "rm -rf *>/dev/null"', "wsl sh -c 'rm -rf *>/dev/null'"], 'PowerShell');
+// F2: a stored delete word (quoted, after `=`, argument to an alias command) keeps its run open across separators
+table('deny', ["R='rm -rf'; $R /", 'R="rm -rf"; $R ~', 'alias x=rm; x -rf /']);
+table('deny', ["$r = 'Remove-Item'; & $r -Recurse -Force C:\\", 'Set-Alias x Remove-Item; x -Recurse -Force C:\\'], 'PowerShell');
+table('allow', ['sudo rm -rf build; ls /', 'command rm -f x && ls ~']);
+// F3: a long cmd switch word is still /s
+table('deny', ['rd /s/q/s/q/s/q/s/q/s C:\\'], 'Bash');
+table('deny', ['cmd /c "rd /s/q/s/q/s/q/s/q/s C:\\"'], 'PowerShell');

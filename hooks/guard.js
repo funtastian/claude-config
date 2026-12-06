@@ -130,7 +130,7 @@ const deny = [
 // `deleteDeny(text, ps)` returns a deny reason or null. It reads the text once, left to right, as a stream of words and does not
 // care where commands start: quotes, commas, `=`, parentheses, braces, redirects, separators and backticks are only word breaks,
 // so words inside quotes, subshells and substitutions are seen. A delete word (rm, rd, rmdir, Remove-Item) opens a "run" for its
-// kind; every later word marks the run recursive, force or target; a complete run denies. No regex runs in the loop.
+// kind; every later word marks the run recursive, force or target; a complete run denies. Only tiny regexes on bounded strings run in the loop.
 const DELETE_KINDS = {
   rm: 'Recursive force delete of a root, home or wildcard path',
   rd: 'Recursive delete of a drive root',
@@ -185,7 +185,7 @@ function markWord(kind, run, w) {
     } else if (isTarget(w, false)) run.target = true;
   } else if (kind === 'rd') {
     // cmd switches are /s /q ...; "/s/q" and "/q/s" are one word.
-    if (w[0] === '/' && w.length <= 16 && w.toLowerCase().split('/').includes('s')) run.rec = true;
+    if (w[0] === '/' && w.toLowerCase().split('/').includes('s')) run.rec = true;
     else if (isTarget(w, true)) run.target = true;
   } else if (w.length >= 2 && w[0] === '-' && w[1] !== '-') {
     const colon = w.indexOf(':');
@@ -220,13 +220,19 @@ function isCleanText(text, ps) {
   return quote === null;
 }
 
+const PREFIX_WORDS = new Set(['sudo', 'env', 'command', 'git']);
 function deleteDeny(text, ps) {
   const runs = { rm: null, rd: null, ri: null, rdx: null };
-  const onWord = (w) => {
+  const onWord = (w, bare) => {
     const kind = deleteKind(w);
     if (kind) {
       // rd / rmdir is cmd's `rd /s` and also PowerShell's alias of Remove-Item: it opens both runs.
-      for (const k of kind === 'rd' ? ['rd', 'ri'] : [kind]) if (!runs[k]) runs[k] = { rec: false, force: false, target: false };
+      // `bare` = the bare, unquoted command word of its segment. Only such a run may close at a separator: a stored or
+      // aliased delete word can run after the separator, so its run stays open (fails closed).
+      for (const k of kind === 'rd' ? ['rd', 'ri'] : [kind]) {
+        if (!runs[k]) runs[k] = { rec: false, force: false, target: false, bare };
+        else if (!bare) runs[k].bare = false;
+      }
       return null;
     }
     for (const k of ['rm', 'rd', 'ri', 'rdx']) if (runs[k] && markWord(k, runs[k], w)) return k;
@@ -236,13 +242,18 @@ function deleteDeny(text, ps) {
   const clean = isCleanText(text, ps);
   let quote = null;
   let ws = -1;
+  let cmdPos = true; // no word yet in this segment, apart from sudo / env / command prefixes
   for (let i = 0; i <= n; i++) {
     if (i < n && !isBreakChar(text[i])) { if (ws < 0) ws = i; continue; }
     if (ws >= 0) {
       const w = text.slice(ws, i);
       // PowerShell redirect-all-streams (`*>`, `*>>`, `*>&1`): a lone `*` right before `>` that starts a word is the operator, not a target.
-      const redirect = ps && w === '*' && text[i] === '>' && (ws === 0 || isSpace(text[ws - 1]));
-      const k = redirect ? null : onWord(w);
+      // Only in clean text and outside quotes: inside a quoted inner bash command the `*` is a glob.
+      const redirect = ps && clean && quote === null && w === '*' && text[i] === '>' && (ws === 0 || isSpace(text[ws - 1]));
+      const nq = (ch) => ch === undefined || (ch !== '"' && ch !== "'" && ch !== '=');
+      const bare = clean && quote === null && cmdPos && nq(text[ws - 1]) && nq(text[i]);
+      const k = redirect ? null : onWord(w, bare);
+      if (cmdPos && !PREFIX_WORDS.has(w.toLowerCase())) cmdPos = false;
       ws = -1;
       if (k) return DELETE_KINDS[k];
     }
@@ -253,9 +264,11 @@ function deleteDeny(text, ps) {
     const sep = c === ';' || (c === '|' && text[i - 1] !== '>') || (c === '\n' && !ps) ||
       (c === '&' && !'<>'.includes(text[i - 1] ?? 'x') && !'<>'.includes(text[i + 1] ?? 'x'));
     if (sep) {
-      runs.rm = null; runs.ri = null;
-      if (c === '\n') { runs.rd = null; runs.rdx = null; }
-      else if (c !== ';') {
+      cmdPos = true;
+      if (runs.rm && runs.rm.bare) runs.rm = null;
+      if (runs.ri && runs.ri.bare) runs.ri = null;
+      if (c === '\n') { if (runs.rd && runs.rd.bare) runs.rd = null; runs.rdx = null; }
+      else if (c !== ';' && (!runs.rd || runs.rd.bare)) {
         // A cmd `rd /s` that crosses & or | keeps denying a drive root later on the line (crossed run).
         if (runs.rdx || (runs.rd && runs.rd.rec)) runs.rdx = { rec: true, force: true, target: false };
         runs.rd = null;
