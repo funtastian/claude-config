@@ -156,7 +156,7 @@ function deleteKind(w) {
   if (b.length > 15) return null;
   b = b.toLowerCase();
   if (b.endsWith('.exe')) b = b.slice(0, -4);
-  return b === 'rm' ? 'rm' : null;
+  return b === 'rm' ? 'rm' : b === 'rd' || b === 'rmdir' ? 'rd' : b === 'remove-item' ? 'ri' : null;
 }
 
 function isTarget(w, noSlash) {
@@ -166,23 +166,39 @@ function isTarget(w, noSlash) {
   return (l.length === 2 || (l.length === 3 && (l[2] === '\\' || l[2] === '/'))) && l[1] === ':' && l[0] >= 'a' && l[0] <= 'z';
 }
 
+// Per-kind word classification: marks the run recursive / force / target.
+function markWord(kind, run, w) {
+  if (kind === 'rm') {
+    if (w.length >= 3 && w[0] === '-' && w[1] === '-') {
+      const name = w.length <= 11 ? w.slice(2).toLowerCase() : '';
+      if (name && 'recursive'.startsWith(name)) run.rec = true;
+      if (name && 'force'.startsWith(name)) run.force = true;
+    } else if (w.length >= 2 && w[0] === '-' && w[1] !== '-') {
+      if (w.includes('r') || w.includes('R')) run.rec = true;
+      if (w.includes('f') || w.includes('F')) run.force = true;
+    } else if (isTarget(w, false)) run.target = true;
+  } else if (kind === 'rd') {
+    // cmd switches are /s /q ...; "/s/q" and "/q/s" are one word.
+    if (w[0] === '/' && w.length <= 16 && w.toLowerCase().split('/').includes('s')) run.rec = true;
+    else if (isTarget(w, true)) run.target = true;
+  } else if (w.length >= 2 && w[0] === '-' && w[1] !== '-') {
+    const colon = w.indexOf(':');
+    const name = (colon < 0 ? w : w.slice(0, colon)).slice(1);
+    if (name && name.length <= 7) {
+      const l = name.toLowerCase();
+      if ('recurse'.startsWith(l)) run.rec = true;
+      if ('force'.startsWith(l)) run.force = true;
+    }
+  } else if (isTarget(w, false)) run.target = true;
+  return run.rec && run.target && (kind === 'rd' || run.force);
+}
+
 function deleteDeny(text, ps) {
-  const runs = { rm: null };
+  const runs = { rm: null, rd: null, ri: null };
   const onWord = (w) => {
     const kind = deleteKind(w);
     if (kind) { if (!runs[kind]) runs[kind] = { rec: false, force: false, target: false }; return null; }
-    const run = runs.rm;
-    if (run) {
-      if (w.length >= 3 && w[0] === '-' && w[1] === '-') {
-        const name = w.length <= 11 ? w.slice(2).toLowerCase() : '';
-        if (name && 'recursive'.startsWith(name)) run.rec = true;
-        if (name && 'force'.startsWith(name)) run.force = true;
-      } else if (w.length >= 2 && w[0] === '-' && w[1] !== '-') {
-        if (w.includes('r') || w.includes('R')) run.rec = true;
-        if (w.includes('f') || w.includes('F')) run.force = true;
-      } else if (isTarget(w, false)) run.target = true;
-      if (run.rec && run.force && run.target) return 'rm';
-    }
+    for (const k of ['rm', 'rd', 'ri']) if (runs[k] && markWord(k, runs[k], w)) return k;
     return null;
   };
   const n = text.length;

@@ -345,3 +345,20 @@ table('deny', [
   'rm --no-preserve-root -fr /', 'rm --no-preserve-root -r -f /', 'rm --no-preserve-root --recursive --force /', 'rm -r --no-preserve-root -f /',
   'rm -v -rf /', 'rm --recursive -f /', 'rm -r --force ~', 'rm -R -f $HOME', 'rm --force --recursive /*', '"rm" --recursive --force /*',
 ]);
+
+// ---- #20 task 4: cmd rd / rmdir from Start-Process, cmd /c in quotes, either switch order (AC1, AC5)
+for (const tool of ['PowerShell', 'Bash']) {
+  table('deny', [
+    'Start-Process cmd -ArgumentList "/c rd /s /q C:\\"',
+    "Start-Process cmd -ArgumentList '/c rd /s /q C:\\'",
+    'Start-Process cmd.exe -ArgumentList "/c rmdir /s /q C:\\"',
+    'Start-Process -FilePath cmd -ArgumentList "/c","rd","/s","/q","C:\\"',
+    'Start-Process cmd -ArgumentList "/c rd /s /q D:"',
+    'cmd /c "rd /s /q C:\\"',
+    'rd /q /s C:\\',
+    'rd /s /q "C:\\"',
+  ], tool);
+}
+
+// ---- #20 task 5: Remove-Item inside a group or substitution (AC2)
+table('deny', ['(Remove-Item -Recurse -Force C:\\)', '$(Remove-Item -Recurse -Force ~)'], 'PowerShell');
