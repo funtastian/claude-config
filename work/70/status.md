@@ -10,3 +10,4 @@ log:
 - 2026-12-06 reviewer round 1 104K changes-requested (2 critical: quoted *>, stored delete word across separator; 1 important: rd switch cap); dev round 2 dispatched
 - 2026-12-06 dev round 2; reviewer round 2 dispatched
 - 2026-12-06 reviewer round 2 119K changes-requested (non-bare runs over-deny: git -C, time, docker/npm rm); dev round 3 dispatched under blanket approval
+- 2026-12-06 dev round 3; reviewer round 3 dispatched
