@@ -326,3 +326,16 @@ table('deny', [
   '"rm" -fr ~', "'rm' -r -f $HOME", '"/bin/rm" -rf /', '("rm" -rf /)',
   'sudo rm --no-preserve-root -rf /', 'env rm -r --no-preserve-root -f /', 'command "rm" -rf /', 'sudo "rm" -rf ~', '(sudo rm -rf /)',
 ]);
+
+// ---- #20 task 2: today's decisions stay (AC7, AC8, AC9)
+table('deny', [
+  'rm -rf /', 'rm -fr ~', 'rm -r -f $HOME', 'rm --recursive --force /*', 'sudo rm -rf /', 'rd /s /q C:\\', 'format C:',
+  'mkfs.ext4 /dev/sda', 'dd if=/dev/zero of=/dev/sda', ':(){ :|:& };:',
+]);
+table('deny', ['Remove-Item -Recurse -Force C:\\'], 'PowerShell');
+table('ask', ['git push --force', 'git push origin main', 'git reset --hard', 'git clean -fd', 'git branch -D old', 'git checkout .']);
+table('allow', [
+  'rm -rf ./build', 'rm -rf /tmp/build', '(rm -rf build)', '"rm" -rf node_modules', 'rm --no-preserve-root -rf /tmp/x', 'rd /s /q C:\\temp',
+  'ls /', 'echo hello',
+]);
+table('allow', ['Start-Process cmd -ArgumentList "/c rd /s /q C:\\temp\\build"', 'Remove-Item -Recurse -Force .\\dist'], 'PowerShell');
