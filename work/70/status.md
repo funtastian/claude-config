@@ -2,3 +2,4 @@ issue: #70   lane: L   branch: 70-guard-delete-rules   base: 8a82d0b945fe9c1dc69
 worktree: /c/Users/Kontrabastian/Documents/projects/claude-config/.claude/worktrees/70-guard-delete-rules
 log:
 - 2026-12-06 started
+- 2026-12-06 ba round 1; checkpoint under the user's blanket backlog approval; explorer dispatched
