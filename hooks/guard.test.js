@@ -223,3 +223,98 @@ timed('(a) long quoted string then delete', 'echo "' + 'a'.repeat(KB500) + '" ; 
 timed('(b) many unquoted words', 'a b '.repeat(KB500 / 4), 'allow');
 timed('(c) alternating quotes then delete', '"\''.repeat(KB500 / 2) + ' ; rm -rf /', 'deny');
 
+
+// ---- #19: git global options in front of the subcommand must not hide it
+const reasonOf = (r) => JSON.parse(r.stdout).hookSpecificOutput.permissionDecisionReason;
+const sameAsk = (withOptions, without) => test(`ask, same reason as plain form: ${withOptions}`, () => {
+  const a = run(withOptions);
+  const b = run(without);
+  assert.strictEqual(decisionOf(a), 'ask');
+  assert.strictEqual(decisionOf(b), 'ask');
+  assert.strictEqual(reasonOf(a), reasonOf(b));
+});
+sameAsk('git -C ../repo push --force origin feature', 'git push --force origin feature');
+sameAsk('git -C ../repo push -f origin feature', 'git push -f origin feature');
+sameAsk('git -C ../repo reset --hard', 'git reset --hard');
+sameAsk('git -C ../repo reset --hard HEAD~1', 'git reset --hard');
+table('ask', ['git -C status reset --hard', 'git status && git -C ../repo reset --hard']);
+sameAsk('git -c core.editor=vim push --force origin feature', 'git push --force origin feature');
+sameAsk('git -c user.name=x reset --hard', 'git reset --hard');
+table('ask', [
+  'git --git-dir=../repo/.git push -f origin feature', 'git --git-dir ../repo/.git push -f origin feature', 'git --git-dir=../repo/.git reset --hard',
+  'git --work-tree=../repo reset --hard', 'git --work-tree ../repo reset --hard', 'git --work-tree=../repo push --force origin feature',
+  'git --no-pager push --force origin feature', 'git --no-pager reset --hard',
+  'git --no-pager -C "../my repo" -c core.pager=less --git-dir=.git --work-tree=. push -f origin feature',
+]);
+sameAsk('git -C ../repo push origin main', 'git push origin main');
+sameAsk('git -C ../repo clean -fd', 'git clean -fd');
+sameAsk('git -C ../repo branch -D old', 'git branch -D old');
+sameAsk('git -C ../repo checkout .', 'git checkout .');
+test('force-with-lease gets the same no-prompt decision with and without global options', () => {
+  assert.strictEqual(decisionOf(run('git push --force-with-lease origin feature')), 'allow');
+  assert.strictEqual(decisionOf(run('git -C ../repo -c core.pager=less push --force-with-lease origin feature')), 'allow');
+});
+table('allow', [
+  'git -C ../repo status', 'git -c core.pager=less log', 'git --no-pager -C ../repo reset --soft HEAD~1', 'git --git-dir=.git push origin feature',
+]);
+
+// ---- #19 (tester): other global options and restore also ask
+table('ask', ['git -C ../repo restore .', 'git -p reset --hard', 'git --bare reset --hard', 'git --exec-path=/x push --force origin feature', 'git --paginate push -f origin feature']);
+
+// ---- #19 round 2: backslash, backtick and $( ) in option values must not hide the subcommand
+table('ask', [
+  'git -C "C:\\repo\\" reset --hard', 'git -C "C:\\repo\\" push --force origin feature', 'git -C C:\\repo\\ push --force origin feature', 'git -C .\\repo\\ reset --hard',
+], 'PowerShell');
+table('ask', [
+  'git -C $(git rev-parse --show-toplevel) push --force origin feature', 'git -C $(dirname "$f") reset --hard', 'git -C `pwd` push --force origin feature',
+]);
+timed('(d) many backslash-ended options then plain text', 'git -C a\\ '.repeat(KB500 / 20) + 'x', 'ask');
+
+// ---- #19 round 3: hitting a cap in the git option scan fails closed (ask), never passes
+const opts13 = 'git' + ' --no-pager'.repeat(13);
+table('ask', [
+  opts13 + ' push --force origin feature', opts13 + ' reset --hard', opts13 + ' branch -D old', opts13 + ' push origin main',
+  'git' + ' -C a'.repeat(13) + ' reset --hard', 'git' + ' -c k=v'.repeat(13) + ' reset --hard', 'git' + ' -C .'.repeat(20) + ' reset --hard',
+  'git -C ' + '"a"b'.repeat(33) + ' reset --hard', 'git --git-dir=' + '"a"b'.repeat(33) + ' push --force origin feature', 'git -C ' + 'a\\ '.repeat(70) + 'x reset --hard',
+]);
+table('ask', ['git' + ' -C .'.repeat(13) + ' reset --hard'], 'PowerShell');
+table('allow', [
+  'git' + ' --no-pager'.repeat(12) + ' log', 'git' + ' -C a'.repeat(5) + ' status', 'git -C ' + '"a"b'.repeat(20) + ' log',
+]);
+
+// ---- #19 round 4: git option scan is one linear pass; hostile option values answer fast (each < 2 s)
+const timedRun = (name, command, expected, toolName = 'Bash') => test(`git scan timing ${name} is ${expected} within 2 s`, () => {
+  const t0 = Date.now();
+  const r = spawnSync(process.execPath, [GUARD], { input: JSON.stringify({ tool_name: toolName, tool_input: { command } }), encoding: 'utf8', timeout: 10000 });
+  const ms = Date.now() - t0;
+  assert.ok(ms < 2000, `took ${ms} ms`);
+  assert.strictEqual(decisionOf(r), expected);
+});
+for (const n of [40, 400, 4000]) {
+  const hard = ' reset --hard';
+  timedRun(`-C + ${n} backticks`, 'git -C ' + '`'.repeat(n) + hard, 'ask');
+  timedRun(`-C + ${n} backslashes`, 'git -C ' + '\\'.repeat(n) + hard, 'ask');
+  timedRun(`-C + ${n} double quotes`, 'git -C ' + '"'.repeat(n) + hard, 'ask');
+  timedRun(`-C + ${n} "$("`, 'git -C ' + '$('.repeat(n) + hard, 'ask');
+  timedRun(`-C + ${n} mixed`, 'git -C ' + '`\\"$('.repeat(n / 4) + hard, 'ask');
+}
+timedRun('140 KB of "git -a "', 'git -a '.repeat(20000), 'ask');
+timedRun('five lines of a`\ words then reset --hard', ('git -C ' + 'a`\\'.repeat(30) + ' status\n').repeat(5) + 'git reset --hard', 'ask');
+timedRun('500 KB of backticks then reset --hard', 'git -C ' + '`'.repeat(KB500 / 2) + ' reset --hard', 'ask');
+
+// ---- PowerShell ( ... ) grouping is one opaque word
+table('ask', [
+  'git -C (git rev-parse --show-toplevel) push --force origin feature',
+  'git -C (Join-Path $HOME repo) reset --hard',
+  'git -C ((Get-Location).Path) reset --hard',
+  'git -C (Join-Path $HOME repo reset --hard',
+], 'PowerShell');
+table('allow', ['git -C (Get-Location) status', 'git -C ((Get-Location).Path) status'], 'PowerShell');
+
+// ---- nested groups inside $( ) and a "(" in the middle of a PowerShell word
+table('ask', [
+  'git -C $(Join-Path (Get-Location) repo) reset --hard',
+  'git -C a(b c) reset --hard',
+], 'PowerShell');
+table('ask', ['git -C $(cd $(dirname $0) && pwd) reset --hard']);
+table('allow', ['git -C $(Join-Path (Get-Location) repo) status'], 'PowerShell');

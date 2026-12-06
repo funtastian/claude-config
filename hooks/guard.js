@@ -10,6 +10,116 @@
 const dangerTarget = String.raw`(\s|=|^)("|')?(/|~|~/|\$HOME|\$env:USERPROFILE|\$env:HOMEDRIVE|\*|\.|\.\.|[A-Za-z]:\\?|[A-Za-z]:/|/c/?|/\*)("|')?(\s|;|&|\||$)`;
 const R = (s) => new RegExp(s, 'i'); // PowerShell -match is case-insensitive
 
+// ---- git global options ------------------------------------------------------------------------------------------
+// `git -C <dir> -c k=v --git-dir=.. --no-pager ... <subcommand>`: one linear left-to-right scan walks the words after `git`, skips
+// options and their values and tests the risky-subcommand rules at every word where the subcommand could start (an option value
+// may also be read as the subcommand: fail closed). The word scan is linear and charged to a budget; the push rules are not linear
+// (their `.*` runs to the end of the line at every candidate word and is not charged). Quotes, backslash, backtick, $( ) and PowerShell ( ) are
+// read as opaque parts of a word; anything that cannot be parsed, more than 12 options, or a runaway amount of scanning means
+// "too complex to check" and asks.
+const GIT_TOO_COMPLEX = 'git command too complex to check (too many global options or an unparseable option value)';
+const MAX_GIT_OPTIONS = 12;
+// Rules tested at a word position (sticky), each with its reason. Shared reasons with the plain form are unchanged.
+const gitRules = [
+  [new RegExp(String.raw`push\b.*\s(--force|-f)(\s|$)`, 'iy'), 'Force push rewrites remote history (use --force-with-lease if you must)'],
+  [new RegExp(String.raw`push\b.*\b(main|master)\b`, 'iy'), 'Pushing directly to main/master'],
+  [new RegExp(String.raw`reset\s+--hard\b`, 'iy'), 'git reset --hard discards uncommitted work'],
+  [new RegExp(String.raw`clean\s+-[a-zA-Z]*f`, 'iy'), 'git clean -f permanently deletes untracked files'],
+  // Case-sensitive on purpose: -D force-deletes, lowercase -d is the safe delete (and only a lowercase `git`).
+  [new RegExp(String.raw`branch\s+-D\b`, 'y'), 'Force-deleting a branch', true],
+  [new RegExp(String.raw`(checkout|restore)\s+(--\s+)?\.(\s|$)`, 'iy'), 'Discarding all local changes'],
+];
+const isSpace = (c) => c === ' ' || c === '\t' || c === '\n' || c === '\r' || c === '\v' || c === '\f';
+
+// End index of the word starting at i, or -1 if it cannot be parsed (unterminated quote, $( without ")" ).
+// Bash: backslash escapes any next character, a backtick pair is a substitution. PowerShell: backtick escapes, backslash is plain.
+function gitWordEnd(s, i, ps) {
+  const n = s.length;
+  while (i < n) {
+    const c = s[i];
+    if (isSpace(c)) return i;
+    if (c === '"') {
+      i++;
+      for (;;) {
+        if (i >= n) return -1;
+        const d = s[i];
+        if (d === '"') { i++; break; }
+        if (d === '\\' || d === '`') {
+          // A backslash right before the closing quote at the end of a word ("C:\repo\") closes it (PowerShell reading, revealing more words).
+          if (s[i + 1] === '"' && (i + 2 >= n || isSpace(s[i + 2]))) { i += 2; break; }
+          if (i + 1 >= n) return -1;
+          i += 2; continue;
+        }
+        i++;
+      }
+    } else if (c === "'") {
+      const e = s.indexOf("'", i + 1);
+      if (e < 0) return -1;
+      i = e + 1;
+    } else if ((c === '$' && s[i + 1] === '(') || (c === '(' && ps)) {
+      // $( ... ) in both dialects, ( ... ) grouping in PowerShell: opaque up to the matching ")", nesting counted in this one pass; quoted text is skipped.
+      if (c === '$') i++;
+      let depth = 0;
+      for (;;) {
+        if (i >= n) return -1;
+        const d = s[i];
+        if (d === '"' || d === "'") {
+          const e = s.indexOf(d, i + 1);
+          if (e < 0) return -1;
+          i = e + 1; continue;
+        }
+        i++;
+        if (d === '(') depth++;
+        else if (d === ')' && --depth === 0) break;
+      }
+    } else if (c === '`' && !ps) {
+      const e = s.indexOf('`', i + 1);
+      i = e < 0 ? i + 1 : e + 1; // unpaired backtick: plain character
+    } else if ((c === '`' && ps) || (c === '\\' && !ps)) {
+      i += i + 1 < n ? 2 : 1;
+    } else {
+      i++;
+      while (i < n) {
+        const d = s[i];
+        if (isSpace(d) || d === '"' || d === "'" || d === '\\' || d === '`' || (d === '(' && ps) || (d === '$' && s[i + 1] === '(')) break;
+        i++;
+      }
+    }
+  }
+  return n;
+}
+
+// Returns the reason to ask about, or null.
+function gitAsk(text, ps) {
+  const n = text.length;
+  const start = /\bgit\s+/gi;
+  let budget = 4 * n + 100000; // total characters the scans may read; a pathological input runs out and asks
+  for (let m; (m = start.exec(text)); ) {
+    const lower = m[0].startsWith('git');
+    let pos = m.index + m[0].length;
+    let options = 0;
+    let afterOption = false;
+    while (pos < n) {
+      for (const [re, why, lowerOnly] of gitRules) {
+        if (lowerOnly && !lower) continue;
+        re.lastIndex = pos;
+        if (re.test(text)) return why;
+      }
+      const dash = text[pos] === '-';
+      if (!dash && !afterOption) break; // this word is the subcommand
+      if (dash && ++options > MAX_GIT_OPTIONS) return GIT_TOO_COMPLEX;
+      const end = gitWordEnd(text, pos, ps);
+      if (end < 0) return GIT_TOO_COMPLEX;
+      budget -= end - pos;
+      if (budget < 0) return GIT_TOO_COMPLEX;
+      afterOption = dash;
+      pos = end;
+      while (pos < n && isSpace(text[pos])) pos++;
+    }
+  }
+  return null;
+}
+
 const deny = [
   [R(String.raw`\brm\s+(-[a-zA-Z]*r[a-zA-Z]*f|-[a-zA-Z]*f[a-zA-Z]*r|-r\s+-f|-f\s+-r|--recursive\s+--force|--force\s+--recursive)\b.*` + dangerTarget), 'Recursive force delete of a root, home or wildcard path'],
   [R(String.raw`\bRemove-Item\b(?=.*-Recurse)(?=.*-Force).*` + dangerTarget), 'Recursive force Remove-Item of a root, home or wildcard path'],
@@ -19,16 +129,6 @@ const deny = [
   [R(String.raw`:\(\)\s*\{\s*:\|:&\s*\};:`), 'Fork bomb'],
 ];
 
-const ask = [
-  [R(String.raw`\bgit\s+push\b.*\s(--force|-f)(\s|$)`), 'Force push rewrites remote history (use --force-with-lease if you must)'],
-  [R(String.raw`\bgit\s+push\b.*\b(main|master)\b`), 'Pushing directly to main/master'],
-  [R(String.raw`\bgit\s+reset\s+--hard\b`), 'git reset --hard discards uncommitted work'],
-  [R(String.raw`\bgit\s+clean\s+-[a-zA-Z]*f`), 'git clean -f permanently deletes untracked files'],
-  // Case-sensitive on purpose: -D force-deletes, lowercase -d is the safe delete.
-  [new RegExp(String.raw`\bgit\s+branch\s+-D\b`), 'Force-deleting a branch'],
-  [R(String.raw`\bgit\s+(checkout|restore)\s+(--\s+)?\.(\s|$)`), 'Discarding all local changes'],
-];
-
 function respond(decision, reason) {
   process.stdout.write(JSON.stringify({
     hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: decision, permissionDecisionReason: reason },
@@ -36,9 +136,10 @@ function respond(decision, reason) {
 }
 
 // Deny list first, then ask list. Returns [decision, reason] or null.
-function decide(text) {
+function decide(text, ps) {
   for (const [re, why] of deny) if (re.test(text)) return ['deny', `Blocked by guard hook: ${why}. If you really mean it, run it yourself.`];
-  for (const [re, why] of ask) if (re.test(text)) return ['ask', `Guard hook: ${why}.`];
+  const why = gitAsk(text, ps);
+  if (why) return ['ask', `Guard hook: ${why}.`];
   return null;
 }
 
@@ -380,6 +481,6 @@ process.stdin.on('data', (d) => (raw += d)).on('end', () => {
   const dialect = input?.tool_name === 'PowerShell' ? 'ps' : 'bash';
   let text = null;
   try { text = maskMentions(cmd, dialect); } catch { text = null; }
-  const d = decide(text ?? cmd);
+  const d = decide(text ?? cmd, dialect === 'ps');
   if (d) respond(d[0], d[1]);
 });
