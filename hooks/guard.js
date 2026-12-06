@@ -35,10 +35,11 @@ const gitRules = [
 const isSep = (c) => c === ';' || c === '&' || c === '|' || c === '(' || c === ')' || c === '<' || c === '>';
 function nextWord(text, i) {
   const n = text.length;
-  while (i < n && isSpace(text[i])) i++;
+  // Same whitespace class as the regex rules (`\s`): PowerShell also splits words at Unicode spaces such as NBSP.
+  while (i < n && /\s/.test(text[i])) i++;
   if (i >= n || isSep(text[i])) return null;
   let e = i;
-  while (e < n && !isSpace(text[e]) && !isSep(text[e])) e++;
+  while (e < n && !/\s/.test(text[e]) && !isSep(text[e])) e++;
   return [i, e];
 }
 const shortLetters = (w) => { const m = /^-([a-zA-Z]*)/.exec(w); return w[1] !== '-' && m ? m[1] : null; };
@@ -72,14 +73,16 @@ function checkoutDiscards(text, i) {
 function restoreDiscards(text, i) {
   let staged = false;
   let worktree = false;
+  let paths = false;
+  // Options may follow path words, so read on past them. Every word counts toward the cap (a rescan per `restore` keyword in
+  // hostile input must stay bounded); needing more words fails closed.
   for (let k = 0; k < MAX_GIT_OPTIONS; k++) {
     const r = nextWord(text, i);
-    if (!r) return false;
+    if (!r) return paths && (!staged || worktree);
     const w = text.slice(r[0], r[1]);
     i = r[1];
-    if (w === '--') return nextWord(text, i) !== null && (!staged || worktree);
-    if (w[0] !== '-') return !staged || worktree;
-    if (w === '--staged') staged = true;
+    if (w === '--') return (paths || nextWord(text, i) !== null) && (!staged || worktree);
+    if (w[0] !== '-') { paths = true; continue; }    if (w === '--staged') staged = true;
     else if (w === '--worktree') worktree = true;
     else if (w === '-s' || w === '--source') { const v = nextWord(text, i); if (!v) return false; i = v[1]; }
     else {

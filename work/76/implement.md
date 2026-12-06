@@ -14,10 +14,15 @@ Closed the remaining git gaps in the guard: quote-idiom view, force flag / `.` f
 All were written as one block of rows first (31 red), then implemented together (green).
 
 ## Verification
-node --test hooks/guard.test.js → 656 pass, 0 fail
+node --test hooks/guard.test.js → 682 pass, 0 fail
 
 ## Deviations
 Test rows were added in one batch and the guard changes in one commit instead of one commit per row. Shared `timedRun` timeout raised 10000 to 20000 (the #65 helper's value).
+Round 2: `git restore --staged x ` repeated now asks (was allow in round 1): the reader now reads past path words for later options, every word counts toward the cap, and hitting the cap fails closed. Letting path words or repeated flags go uncounted made the scan quadratic (20 s), so the cap stays on all words.
+
+## Review round 2
+- [Critical] nextWord ASCII-only whitespace → fixed: `nextWord` uses `/\s/`; rows for NBSP, em space, ideographic space, U+FEFF (`\u` escapes) on both tools, `sameAsk` against `git clean -f`.
+- [Minor] restore options after the path → fixed: `--worktree`/`-W` after a path asks; `--staged a.js`, `a.js --staged` still allow; rows on both tools.
 
 ## Knowledge candidates
 - Git view: one text the git scan reads in turn (original, joined, quote-idiom); a later view only adds asks (seen: guard.js gitAsk)

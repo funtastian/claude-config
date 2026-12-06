@@ -597,7 +597,9 @@ table('deny', ['dd' + NL + 'of=/dev/sda', 'DD if=/dev/zero OF=/dev/sda', 'dd if=
 
   // Task 8: other rules keep timing, force-with-lease stays quiet (AC8, AC9)
   for (const tool of ['Bash', PS]) {
-    for (const unit of ['git reset x ', 'git clean -x ', 'git branch -d x ', 'git checkout x ', 'git restore --staged x ']) timedRun(`${unit.trim()} repeated`, rep(unit), 'allow', tool);
+    for (const unit of ['git reset x ', 'git clean -x ', 'git branch -d x ', 'git checkout x ']) timedRun(`${unit.trim()} repeated`, rep(unit), 'allow', tool);
+    // `--staged` with more words than the reader's cap: it cannot rule out a later `-W`, so it fails closed.
+    timedRun('restore --staged x repeated', rep('git restore --staged x '), 'ask', tool, 'local changes');
   }
   table('allow', ['git push --force-with-lease origin feature']);
 }
@@ -619,6 +621,12 @@ table('deny', ['dd' + NL + 'of=/dev/sda', 'DD if=/dev/zero OF=/dev/sda', 'dd if=
     table('allow', ['git push origin x --force-with-lease)', 'git push origin x --force-with-lease"'], tool);
     for (const c of ['git clean --force', 'git clean -d --force', 'git clean -d -f', 'git clean -fd', 'git clean -fdx']) sameAsk(c, 'git clean -f', tool);
     table('allow', ['git clean -n'], tool);
+    for (const sp of [' ', ' ', '　', '﻿']) {
+      sameAsk(`git clean ${sp}-f`, 'git clean -f', tool);
+      sameAsk(`git clean${sp}${sp}-fdx`, 'git clean -f', tool);
+    }
+    for (const c of ['git restore --staged a.js --worktree', 'git restore --staged a.js -W', 'git restore a.js -S -W']) askLocal(c, tool);
+    table('allow', ['git restore --staged a.js', 'git restore a.js --staged'], tool);
     sameAsk('cmd /c "git checkout ."', 'git checkout .', tool);
     sameAsk('cmd /c "git restore -- ."', 'git checkout .', tool);
     for (const c of ['git checkout -- src/a.js', 'git checkout HEAD -- src/a.js']) askLocal(c, tool);
