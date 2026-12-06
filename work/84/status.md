@@ -1,0 +1,4 @@
+issue: #84   lane: L   branch: 84-guard-git-last   base: f8b382b322626502316a46395ff06b0e36b76ff9
+worktree: /c/Users/Kontrabastian/Documents/projects/claude-config/.claude/worktrees/84-guard-git-last
+log:
+- 2026-12-06 started
