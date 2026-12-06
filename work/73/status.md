@@ -1,4 +1,4 @@
-issue: #73   lane: L   branch: 73-guard-overblock   base: b8d2ba5ce3ab8c3d2bed61df67cbe019d5c2d540
+issue: #73   lane: L   branch: 73-guard-overblock   base: 2fa1b0292ef986c4bd97ee7c7ccba69ead6f0472 (rebased; was b8d2ba5)
 worktree: /c/Users/Kontrabastian/Documents/projects/claude-config/.claude/worktrees/73-guard-overblock
 log:
 - 2026-12-06 started
@@ -9,3 +9,6 @@ log:
 - 2026-12-06 architect dispatched
 - 2026-12-06 architect done 11 tasks 10/10
 - 2026-12-06 dev round 1 dispatched
+- 2026-12-06 dev round 1 63K
+- 2026-12-06 SM rebased onto main (#65 merged), guard.test.js union-resolved, 666 pass
+- 2026-12-06 tester dispatched
