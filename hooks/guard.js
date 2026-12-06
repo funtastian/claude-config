@@ -70,24 +70,44 @@ function checkoutDiscards(text, i) {
   }
   return true;
 }
+// Like nextWord, but the restore arguments also end at a newline or a comment: later lines are other commands.
+function restoreWord(text, i) {
+  const n = text.length;
+  while (i < n && /\s/.test(text[i])) {
+    if (text[i] === '\n' || text[i] === '\r') return null;
+    i++;
+  }
+  if (i < n && text[i] === '#') return null;
+  return nextWord(text, i);
+}
 function restoreDiscards(text, i) {
   let staged = false;
   let worktree = false;
   let paths = false;
   // Options may follow path words, so read on past them. Every word counts toward the cap (a rescan per `restore` keyword in
-  // hostile input must stay bounded); needing more words fails closed.
+  // hostile input must stay bounded); needing more words fails closed. After a path word a flag may only add an ask (worktree),
+  // never remove one (staged), so words that are not restore's own cannot turn an ask into no decision.
   for (let k = 0; k < MAX_GIT_OPTIONS; k++) {
-    const r = nextWord(text, i);
+    const r = restoreWord(text, i);
     if (!r) return paths && (!staged || worktree);
     const w = text.slice(r[0], r[1]);
     i = r[1];
-    if (w === '--') return (paths || nextWord(text, i) !== null) && (!staged || worktree);
-    if (w[0] !== '-') { paths = true; continue; }    if (w === '--staged') staged = true;
+    if (w === '--') return (paths || restoreWord(text, i) !== null) && (!staged || worktree);
+    if (w[0] !== '-') {
+      paths = true;
+      continue;
+    }
+    if (w === '--staged') { if (!paths) staged = true; }
     else if (w === '--worktree') worktree = true;
-    else if (w === '-s' || w === '--source') { const v = nextWord(text, i); if (!v) return false; i = v[1]; }
+    else if (w === '-s' || w === '--source') { const v = restoreWord(text, i); if (!v) return false; i = v[1]; }
     else {
+      // Short group: stop at `s`, the rest is its attached value (-sStaging).
       const l = shortLetters(w);
-      if (l !== null) { if (l.includes('S')) staged = true; if (l.includes('W')) worktree = true; }
+      if (l !== null) {
+        const g = l.split('s')[0];
+        if (g.includes('S') && !paths) staged = true;
+        if (g.includes('W')) worktree = true;
+      }
     }
   }
   return true;

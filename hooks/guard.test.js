@@ -621,12 +621,16 @@ table('deny', ['dd' + NL + 'of=/dev/sda', 'DD if=/dev/zero OF=/dev/sda', 'dd if=
     table('allow', ['git push origin x --force-with-lease)', 'git push origin x --force-with-lease"'], tool);
     for (const c of ['git clean --force', 'git clean -d --force', 'git clean -d -f', 'git clean -fd', 'git clean -fdx']) sameAsk(c, 'git clean -f', tool);
     table('allow', ['git clean -n'], tool);
-    for (const sp of [' ', ' ', '　', '﻿']) {
+    for (const sp of [' ', '\u00a0', '\u2003', '\u3000', '\ufeff']) {
       sameAsk(`git clean ${sp}-f`, 'git clean -f', tool);
       sameAsk(`git clean${sp}${sp}-fdx`, 'git clean -f', tool);
     }
     for (const c of ['git restore --staged a.js --worktree', 'git restore --staged a.js -W', 'git restore a.js -S -W']) askLocal(c, tool);
-    table('allow', ['git restore --staged a.js', 'git restore a.js --staged'], tool);
+    table('allow', ['git restore --staged a.js'], tool);
+    for (const c of ['git restore a.js --staged', 'git restore src/a.js\ngit log -S foo --oneline', 'git restore src/a.js\nls -S',
+      'git restore src/a.js\nsort -S 1M x', 'git restore src/a.js # see -S', 'git restore src/a.js # -S',
+      'git restore src/a.js\nSelect-String -Path x -Pattern y -SimpleMatch', 'git restore -sStaging a.js']) askLocal(c, tool);
+    table('allow', ['git restore -sHEAD --staged a.js'], tool);
     sameAsk('cmd /c "git checkout ."', 'git checkout .', tool);
     sameAsk('cmd /c "git restore -- ."', 'git checkout .', tool);
     for (const c of ['git checkout -- src/a.js', 'git checkout HEAD -- src/a.js']) askLocal(c, tool);
