@@ -383,7 +383,7 @@ function gitScan(text, ps) {
   return null;
 }
 
-// `dd ... of=/dev/` on one line, in one left-to-right pass (the regex \bdd\s+.*of=/dev/ was quadratic on long input).
+// `dd ... of=/dev/` on one line (a trailing-backslash continuation joins lines), in one left-to-right pass (the regex \bdd\s+.*of=/dev/ was quadratic on long input).
 // Arms at a dd word (no [A-Za-z0-9_] before, whitespace after), skips the whole whitespace run (newlines included, as \s+ did),
 // disarms at a line terminator (where `.` stops) and fires at of=/dev/ while armed.
 function ddWritesDevice(text) {
@@ -391,6 +391,8 @@ function ddWritesDevice(text) {
   let armed = false;
   for (let i = 0; i < n; i++) {
     const c = text[i];
+    // A backslash right before a line break (LF or CRLF) continues the line: the dd stays armed.
+    if (c === '\\' && (text[i + 1] === '\n' || (text[i + 1] === '\r' && text[i + 2] === '\n'))) { i += text[i + 1] === '\r' ? 2 : 1; continue; }
     if (c === '\n' || c === '\r' || c === '\u2028' || c === '\u2029') { armed = false; continue; }
     if ((c === 'd' || c === 'D') && (text[i + 1] === 'd' || text[i + 1] === 'D') && i + 2 < n && /\s/.test(text[i + 2]) &&
       (i === 0 || !/[A-Za-z0-9_]/.test(text[i - 1]))) {

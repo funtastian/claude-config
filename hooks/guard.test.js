@@ -678,8 +678,8 @@ table('allow', ['Get-Item C:\\ | Select-Object -First 5' + NL + 'Remove-Item -Re
   'Remove-Item -Recurse -Force x' + NL + 'Get-ChildItem C:\\'], 'PowerShell');
 table('deny', ['Get-Item C:\\ |' + NL + 'Remove-Item -Recurse -Force', 'Remove-Item -Recurse -Force x' + NL + 'Remove-Item -Recurse -Force C:\\',
   'Get-Item C:\\' + NL + '| Remove-Item -Recurse -Force', 'Remove-Item -Force x,' + NL + 'C:\\ -Recurse'], 'PowerShell');
-// AC9: known limit (#75): pipe carry ends at the ; inside a loop body
-table('allow', ['find / -print | while read f; do rm -rf "$f"; done']);
+// AC9: was a known limit (the pipe carry ended at the ; inside a loop body); closed in #75, so the row now denies (see the #75 block)
+table('deny', ['find / -print | while read f; do rm -rf "$f"; done']);
 // Round 2: find's , operator and ( ) groups drop the filter exemption
 table('deny', ['find . -name x , -delete', 'find . -name x , -exec rm -rf {} +', 'find . -name x , -print | xargs rm -rf',
   "find . '(' -true -o -name x ')' -delete", 'find . "(" -type f -o -name x ")" -delete',
@@ -806,3 +806,48 @@ table('deny', ["find . -regex 'x|' -delete"]);
   run78('Bash ask: git restore backslash-newline a.js', () => { const r = run(CONT + 'a.js', 'Bash'); assert.strictEqual(decisionOf(r), 'ask'); assert.ok(reasonOf(r).includes(LC), reasonOf(r)); });
   timedRun('78 restore continuation repeated', rep78(CONT + '--staged a.js\n'), 'allow', 'Bash');
 }
+
+// ---- #75 block ----------------------------------------------------------------------------------------------------------
+// AC3, AC4: dd split over lines with a trailing backslash is one line
+table('deny', [
+  'dd if=/dev/zero bs=1M \\' + NL + 'of=/dev/sda',
+  'sudo dd if=img.iso \\' + NL + '  of=/dev/sdb bs=4M',
+  'dd \\' + NL + 'if=/dev/zero \\' + NL + 'of=/dev/sda',
+  'dd if=/dev/zero bs=1M \\\r\nof=/dev/sda',
+]);
+table('allow', ['dd if=/dev/zero of=disk.img bs=1M \\' + NL + 'count=10', 'dd if=x' + NL + 'of=/dev/sda']);
+// AC1, AC2: a pipe into a while loop hands its target to every delete in the body
+table('deny', [
+  'find / -print | while read f; do rm -rf "$f"; done',
+  'find ~ -print | while IFS= read -r f; do echo "$f"; rm -rf "$f"; done',
+  'find / -print |' + NL + 'while read f' + NL + 'do' + NL + '  rm -rf "$f"' + NL + 'done',
+]);
+table('allow', ['find . -name \'*.bak\' | while read f; do rm -rf "$f"; done', 'echo build | while read f; do rm -rf "$f"; done']);
+// AC5, AC6: home with a trailing separator, $env:HOME, drive root with *.*
+const RIF = 'Remove-Item -Recurse -Force ';
+table('deny', ['$HOME\\', '${HOME}\\', '$HOME/', '~\\', '$env:USERPROFILE\\', '$env:HOMEDRIVE\\', '$env:HOME', '${env:HOME}', '$env:HOME\\',
+  'C:\\*.*', 'C:/*.*', 'd:\\*.*'].map((t) => RIF + t).concat('Get-ChildItem $env:HOME -Recurse -Include *.tmp | Remove-Item -Recurse -Force'), 'PowerShell');
+table('deny', ['rm -rf $HOME/', 'rm -rf ${HOME}/', 'rm -rf "$HOME/"']);
+table('allow', ['$HOME\\build', '${HOME}\\build', '~\\build', '$env:HOME\\build', 'C:\\build\\*.*'].map((t) => RIF + t), 'PowerShell');
+table('allow', ['rm -rf ${HOME}/build']);
+// AC7: regex patterns that match everything are no filter
+table('deny', ["grep -rlE '(foo)?' . | xargs rm -rf", "grep -rlE 'x{0,}' . | xargs rm -rf", "grep -rl '[a]*x*' . | xargs rm -rf",
+  "grep -rl 'x*[ab]*' . | xargs rm -rf"]);
+table('allow', ['grep -rl foo . | xargs rm -rf', "grep -rl 'foo[0-9]' . | xargs rm -rf"]);
+// AC8: a pattern attached to its option, an empty quote after -e, a pattern file
+table('deny', ["grep -rl --regexp='' foo . | xargs rm -rf", 'grep -rl --regexp= foo . | xargs rm -rf', "grep -rl -e'' foo . | xargs rm -rf",
+  "grep -rl -e '' src . | xargs rm -rf", 'grep -rl -f pats . | xargs rm -rf', 'grep -rl --file=pats . | xargs rm -rf']);
+table('allow', ['grep -rl -e foo . | xargs rm -rf', 'grep -rl --regexp=foo . | xargs rm -rf']);
+// AC9: KNOWN LIMITS (#75, follow-up needed): stage.del is set by any delete word in a stage. Both are allowed today but should deny.
+table('allow', ['find . -name x | xargs dirname rm | xargs rm -rf']); // known limit: see the stage.del follow-up issue
+table('allow', ['Get-ChildItem . -Recurse -Include *.tmp | Select-Object -ExpandProperty Directory -OutVariable del | Remove-Item -Recurse -Force'], 'PowerShell'); // known limit: see the stage.del follow-up issue
+// AC10: timing (500 KB) for each new check
+scanTimed('dd continuation repeated', 'dd if=x \\\n'.repeat(KB500 / 10), 'allow');
+scanTimed('dd continuation repeated, ending in a device write', 'dd if=x \\\n'.repeat(KB500 / 10) + 'of=/dev/sda', 'deny');
+scanTimed('while loop repeated, harmless', 'echo build | while read f; do rm -rf "$f"; done; '.repeat(KB500 / 45), 'allow');
+scanTimed('while loop repeated, ending in a root loop', 'echo build | while read f; do rm -rf "$f"; done; '.repeat(KB500 / 45) + 'find / | while read f; do rm -rf "$f"; done', 'deny');
+scanTimed('home with trailing separator repeated, harmless', 'rm -rf ${HOME}/x '.repeat(KB500 / 17), 'allow');
+scanTimed('home with trailing separator repeated, ending in a home delete', 'rm -rf ${HOME}/x '.repeat(KB500 / 17) + 'rm -rf ${HOME}/', 'deny');
+scanTimed('attached grep -e repeated', "grep -rl -e'x' . | xargs rm -rf; ".repeat(KB500 / 30), 'allow');
+scanTimed('attached grep -e repeated, ending in an empty one', "grep -rl -e'x' . | xargs rm -rf; ".repeat(KB500 / 30) + "grep -rl -e'' . | xargs rm -rf", 'deny');
+scanTimed('grep -e with a long space run', "grep -rl -e" + ' '.repeat(KB500) + "'' . | xargs rm -rf", 'deny');
