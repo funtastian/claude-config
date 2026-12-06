@@ -27,6 +27,15 @@ node --test hooks/guard.test.js → 576 tests, 576 pass, 0 fail (red before the 
 - Minor missing branch rows (-not, -or, --files-with-matches, -Include:value, -Filter, -Inc) -> added
 - Verification round 2: node --test hooks/ -> 692 tests, 691 pass, 0 fail, 1 skipped (pre-existing)
 
+## Review round 3
+- Critical isFilterPattern quadratic -> fixed: one left-to-right pass, `indexOf(']')` only past the cursor (and never again once none is left), unclosed `[` is a literal. Eight 500 KB timed rows (find, quoted, `[a`, grep, grep -e, gci -Include, -Include:, grep `[a`) pass within 2 s.
+- Important 1 (PowerShell leading `|` filtered dot) -> fixed: `held` takes a pending dot a non-delete stage consumed; `heldDot` carries the stage's own filtered dot to the leading `|`; deny rows for the review's forms (LF and CRLF), allow rows for the direct leading-pipe form (also with a blank line).
+- Important 2 (output action before the filter) -> fixed: sticky `out` mark in markFindWord (also in findReaches and the `-delete` wipe check); deny rows for -print, -print0, -ls, -exec, -print then -delete; allow rows for `-name x -print | xargs rm`.
+- Minor match-everything patterns -> fixed: grep and find -regex patterns with `|` (also quoted and `\|`) or only starred/optional atoms are no filter; `--inv...` prefix and a later `-L` / `--files-without...` fail closed (cluster read left to right). Allow rows for `foo.*bar`, `.*[.]tmp`.
+- Minor `grep -e '' src .` -> not fixed: an empty quoted word is no word to the scanner, so the pattern slot cannot be told from `src`.
+- Minor stage.del set for any delete word, and `sh -c '$(...)'` inside single quotes -> not fixed: neither is a deny->allow regression I could close without a command-word model (the latter is the accepted `$(` limit).
+- Verification round 3: node --test hooks/ -> 728 tests, 727 pass, 0 fail, 1 skipped (pre-existing)
+
 ## Knowledge candidates
 - relaxed clean check: `isCleanText(text, ps, true)`, the delete scan's own clean test; default false keeps the strict check for other callers (seen: hooks/guard.js)
 

@@ -700,3 +700,32 @@ table('allow', ['Get-ChildItem . -Recurse -Include:*.tmp | Remove-Item -Recurse 
   'Get-ChildItem . -Recurse -Filter:*.tmp | Remove-Item -Recurse -Force'], 'PowerShell');
 table('deny', ['find . -not -name x -delete', 'find . -name x -or -delete', 'find . -iname x -o -delete'], );
 table('deny', ['Get-ChildItem . -Recurse -Inc *.tmp | Remove-Item -Recurse -Force'], 'PowerShell');
+// Round 3: isFilterPattern is linear (an unclosed [ is a literal); 500 KB inputs
+const BR = '['.repeat(KB500);
+scanTimed('find -name of 500 KB of [', 'find . -name ' + BR + ' -delete', 'allow');
+scanTimed('find -name of 500 KB of [, quoted', "find . -name '" + BR + "' -delete", 'allow');
+scanTimed('find -name of [a[a... 500 KB', 'find . -name ' + '[a'.repeat(KB500 / 2) + ' -delete', 'allow');
+scanTimed('grep pattern of 500 KB of [', 'grep -rl ' + BR + ' . | xargs rm -rf', 'allow');
+scanTimed('grep -e of 500 KB of [', 'grep -rl -e ' + BR + ' . | xargs rm -rf', 'allow');
+scanTimed('Get-ChildItem -Include of 500 KB of [', 'Get-ChildItem . -Recurse -Include ' + BR + ' | Remove-Item -Recurse -Force', 'allow', 'PowerShell');
+scanTimed('Get-ChildItem -Include: of 500 KB of [', 'Get-ChildItem . -Recurse -Include:' + BR + ' | Remove-Item -Recurse -Force', 'allow', 'PowerShell');
+scanTimed('grep regex pattern of 500 KB of [', 'grep -rl ' + '[a'.repeat(KB500 / 2) + ' . | xargs rm -rf', 'allow');
+table('allow', ["find . -name '[' -delete", "find . -name 'a[b' -delete"]);
+// Round 3: PowerShell leading | keeps a filtered . that a transform stage consumed
+table('deny', [
+  'Get-ChildItem . -Recurse -Include *.tmp' + NL + '| Select-Object -ExpandProperty Directory' + NL + '| Remove-Item -Recurse -Force',
+  'Get-ChildItem . -Recurse -Include *.tmp\r\n| Select-Object -ExpandProperty Directory\r\n| Remove-Item -Recurse -Force',
+  'Get-ChildItem . -Recurse -Include *.tmp | Select-Object -ExpandProperty Directory' + NL + '| Remove-Item -Recurse -Force',
+  'Get-ChildItem . -Recurse -Include *.tmp' + NL + '| Select-Object -ExpandProperty Directory | Remove-Item -Recurse -Force'], 'PowerShell');
+table('allow', ['Get-ChildItem . -Recurse -Include *.tmp' + NL + '| Remove-Item -Recurse -Force',
+  'Get-ChildItem . -Recurse -Include *.tmp' + NL + NL + '| Remove-Item -Recurse -Force'], 'PowerShell');
+// Round 3: an output action before the filter prints every entry
+table('deny', ['find . -print -name x | xargs rm -rf', 'find . -print0 -name x | xargs -0 rm -rf', 'find . -ls -name x | xargs rm -rf',
+  'find . -exec echo {} + -name x | xargs rm -rf', 'find . -print -name x -delete']);
+table('allow', ['find . -name x -print | xargs rm -rf', 'find . -name x -print0 | xargs -0 rm -rf']);
+// Round 3 (minor): match-everything grep / regex patterns, abbreviated --invert-match, a later -L
+table('deny', ["grep -rl 'x*' . | xargs rm -rf", "grep -rlE 'foo|' . | xargs rm -rf", "grep -rl 'foo\\|' . | xargs rm -rf", "find . -regex '.*x*' -delete",
+  'grep -rl --invert foo . | xargs rm -rf', 'grep -rl --inv foo . | xargs rm -rf', 'grep -rl -L foo . | xargs rm -rf', 'grep -rlL foo . | xargs rm -rf',
+  'grep -rl --files-without-match foo . | xargs rm -rf']);
+table('allow', ["grep -rl 'foo.*bar' . | xargs rm -rf", 'grep -L foo -l -r bar . | xargs rm -rf', "find . -regex '.*[.]tmp' -delete"]);
+table('deny', ["find . -regex 'x|' -delete"]);
