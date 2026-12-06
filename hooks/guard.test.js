@@ -268,4 +268,16 @@ table('ask', [
 table('ask', [
   'git -C $(git rev-parse --show-toplevel) push --force origin feature', 'git -C $(dirname "$f") reset --hard', 'git -C `pwd` push --force origin feature',
 ]);
-timed('(d) many backslash-ended options then plain text', 'git -C a\\ '.repeat(KB500 / 20) + 'x', 'allow');
+timed('(d) many backslash-ended options then plain text', 'git -C a\\ '.repeat(KB500 / 20) + 'x', 'ask');
+
+// ---- #19 round 3: hitting a cap in the git option scan fails closed (ask), never passes
+const opts13 = 'git' + ' --no-pager'.repeat(13);
+table('ask', [
+  opts13 + ' push --force origin feature', opts13 + ' reset --hard', opts13 + ' branch -D old', opts13 + ' push origin main',
+  'git' + ' -C a'.repeat(13) + ' reset --hard', 'git' + ' -c k=v'.repeat(13) + ' reset --hard', 'git' + ' -C .'.repeat(20) + ' reset --hard',
+  'git -C ' + '"a"b'.repeat(33) + ' reset --hard', 'git --git-dir=' + '"a"b'.repeat(33) + ' push --force origin feature', 'git -C ' + 'a\\ '.repeat(70) + 'x reset --hard',
+]);
+table('ask', ['git' + ' -C .'.repeat(13) + ' reset --hard'], 'PowerShell');
+table('allow', [
+  'git' + ' --no-pager'.repeat(12) + ' log', 'git' + ' -C a'.repeat(5) + ' status', 'git -C ' + '"a"b'.repeat(20) + ' log',
+]);

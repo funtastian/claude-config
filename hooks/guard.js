@@ -12,9 +12,16 @@ const dangerTarget = String.raw`(\s|=|^)("|')?(/|~|~/|\$HOME|\$env:USERPROFILE|\
 // options that reveals a risky subcommand counts, so an option value may also be taken as the subcommand (fail closed).
 // A backslash or backtick is read both as an escape (Bash) and as a plain character (PowerShell paths like C:\repo\), and
 // $( ) / backtick substitutions may contain spaces.
-const gitWord = String.raw`(?:"(?:[^"\\\x60]|[\\\x60][\s\S])*(?:"|[\\\x60]"(?=\s|$))|'[^']*'|\$\([^)]*\)|\x60[^\x60]*\x60|[\\\x60][\s"']?|[^\s"'\\\x60]+(?![^\s"'\\\x60])){1,64}`;
-const gitPrefix = String.raw`\bgit(?:\s+-(?:${gitWord})?(?:\s+(?!-)${gitWord})?){0,12}\s+`;
+const gitPiece = String.raw`(?:"(?:[^"\\\x60]|[\\\x60][\s\S])*(?:"|[\\\x60]"(?=\s|$))|'[^']*'|\$\([^)]*\)|\x60[^\x60]*\x60|[\\\x60][\s"']?|[^\s"'\\\x60]+(?![^\s"'\\\x60]))`;
+const gitWord = String.raw`(?:${gitPiece}){1,64}`;
+const gitGroup = String.raw`\s+-(?:${gitWord})?(?:\s+(?!-)${gitWord})?`;
+const gitPrefix = String.raw`\bgit(?:${gitGroup}){0,12}\s+`;
 const R = (s) => new RegExp(s, 'i'); // PowerShell -match is case-insensitive
+// The caps above keep matching linear. Hitting one means the subcommand cannot be located, so these ask (fail closed) instead of passing.
+const gitTooComplex = [
+  R(String.raw`\bgit(?:${gitGroup}){12}\s+-`),
+  R(String.raw`\bgit(?:${gitGroup}){0,12}\s+(?:${gitPiece}){64}`),
+];
 
 const deny = [
   [R(String.raw`\brm\s+(-[a-zA-Z]*r[a-zA-Z]*f|-[a-zA-Z]*f[a-zA-Z]*r|-r\s+-f|-f\s+-r|--recursive\s+--force|--force\s+--recursive)\b.*` + dangerTarget), 'Recursive force delete of a root, home or wildcard path'],
@@ -26,6 +33,7 @@ const deny = [
 ];
 
 const ask = [
+  ...gitTooComplex.map((re) => [re, 'git command too complex to check (too many global options or an over-long option value)']),
   [R(gitPrefix + String.raw`push\b.*\s(--force|-f)(\s|$)`), 'Force push rewrites remote history (use --force-with-lease if you must)'],
   [R(gitPrefix + String.raw`push\b.*\b(main|master)\b`), 'Pushing directly to main/master'],
   [R(gitPrefix + String.raw`reset\s+--hard\b`), 'git reset --hard discards uncommitted work'],
