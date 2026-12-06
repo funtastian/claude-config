@@ -10,3 +10,5 @@ log:
 - 2026-12-06 architect dispatched
 - 2026-12-06 architect done 13 tasks 10/10
 - 2026-12-06 dev round 1 dispatched
+- 2026-12-06 dev round 1 done (fuzz: 0 non-exception ask->allow; ~8.5% allow->ask to check)
+- 2026-12-06 tester dispatched
