@@ -16,3 +16,4 @@ log:
 - 2026-12-06 dev round 2 dispatched
 - 2026-12-06 dev round 2 done
 - 2026-12-06 reviewer round 2 dispatched
+- 2026-12-06 reviewer round 2 76K approve (fuzz 0 ask->allow)
