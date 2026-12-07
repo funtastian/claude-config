@@ -49,5 +49,6 @@ No criteria yet. Write `## Options`: each option with its trade-offs, then `Reco
 - Each criterion is pass/fail: one observer could check it with a command, a click or a test and get a yes or no. No "fast", "easy", "robust", "properly" without a number or example.
 - One behavior per criterion, one table row per criterion; observable results only (what the user or caller sees), never internals.
 - Cover the main path, plus the error or empty case where the issue implies one. Every item under Scope maps to at least one criterion, every criterion to a Scope item.
+- **UI items only** (the item changes what a user sees): add UX criteria as ordinary EARS criteria with table rows: the key flow end to end, each state that applies (loading, empty, error), keyboard operation, and screen-reader basics (labels, announced state changes). Skip all of this for items that change nothing a user sees. A mockup is optional: if one would settle a criterion, add a line under Assumptions suggesting it for `frontend-design`; do not draw it.
 - Number them AC1..ACn, at most 10; if more are needed the issue is too big, say so under Assumptions and suggest a split.
 - If the issue itself already lists "Done when", turn it into criteria; do not invent extra scope.
