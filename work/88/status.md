@@ -35,3 +35,5 @@ log:
 - 2026-12-07 dev round 5 dispatched (reviewer's two concrete fixes)
 - 2026-12-07 dev round 5 done (1867 pass; fuzz 0 other losses; timing < 0.33 s)
 - 2026-12-07 reviewer round 5 dispatched
+- 2026-12-07 reviewer round 5 changes-requested (1 critical: both readings shifted by quotes they cannot see; nested shells), 104K
+- 2026-12-07 dev round 6 dispatched: stricter prefix rule (no quote, #, heredoc or here-string before git)
