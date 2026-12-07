@@ -43,3 +43,5 @@ log:
 - 2026-12-07 dev round 7 dispatched (reviewer's verified one-line fix)
 - 2026-12-07 dev round 7 done (1913 pass; fuzz 0 losses incl. quoted-LF part)
 - 2026-12-07 reviewer round 7 dispatched
+- 2026-12-07 reviewer round 7 approve
+- 2026-12-07 ship
