@@ -8,3 +8,5 @@ log:
 - 2026-12-07 tester dispatched
 - 2026-12-07 tester pass 7/7, 3 tests added
 - 2026-12-07 reviewer dispatched
+- 2026-12-07 reviewer approve
+- 2026-12-07 ship
