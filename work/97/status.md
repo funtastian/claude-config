@@ -4,3 +4,5 @@ log:
 - 2026-12-07 started
 - 2026-12-07 dev round 1 done
 - 2026-12-07 reviewer round 1 dispatched
+- 2026-12-07 reviewer round 1 changes-requested (1 important: size handback not routed to PO); SM added the SM routing lines and dropped filler (XS)
+- 2026-12-07 ship

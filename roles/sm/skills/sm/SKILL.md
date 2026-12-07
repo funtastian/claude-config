@@ -78,13 +78,14 @@ ANSWERS: <user answers, else none>
 Then verify the worktree is clean of stray changes: after `STATUS: questions` there must be no changes at all (revert any, note it in status.md); after `STATUS: done`, `git -C <WT> status --short` shows only `work/<n>/plan.md` (revert anything else, note it in status.md) and you commit it: `plan: #<n>`.
 - `STATUS: questions`: at most two dispatches in total (`MODE: revise` does not count). Ask the user the questions in one round, numbered, each with its recommended answer (their "yes" accepts it), then dispatch once more with ANSWERS. Never a third round: open points are assumptions in plan.md. Unattended: park, comment the numbered questions each with its recommended answer.
 - `MODE: discovery`: show the options and the recommendation, then stop for the user's decision. Unattended: park, comment the options and the recommendation.
-- `STATUS: done`: checkpoint. Show the user the criteria (at most 10 lines) and wait for their yes. Unattended: park, comment the criteria (so lanes M and L always park here).
+- `STATUS: done`: checkpoint. Show the user the criteria (at most 10 lines) and any split suggestion under Assumptions, and wait for their yes (a yes to the split = the size route in 2d). Unattended: park, comment the criteria (so lanes M and L always park here).
 
 ## 2c. Explorer (lane L)
 Spawn `roles:explorer` with ISSUE, WORKTREE. Then verify `git -C <WT> status --short` shows only `work/<n>/explore.md` (revert anything else, note it in status.md) and commit it: `explore: #<n>`.
 
 ## 2d. Architect (lane L)
 Spawn `roles:architect` with ISSUE, WORKTREE, `MODE: <full|tasks>` (tasks for a bug or a small item, else full) and no ANSWERS (it reads the revised plan). Verify `git -C <WT> status --short` shows only `work/<n>/design.md` (revert anything else, note it in status.md) and commit it: `design: #<n>`.
+- `STATUS: handback` with a CONFLICT ending `slice it` (size route): skip the BA; add label `epic` and dispatch `roles:po` `MODE: slice` as in step 1, report the new issues, stop.
 - `STATUS: handback` (a constraint breaks a criterion): once per item, re-dispatch `roles:ba` with `MODE: revise` and `CONFLICT: <CONFLICT line>` (the BA keeps plan.md's Answers and records the change under `## Revisions`; `questions` means ask the user). Commit it `plan: #<n> revised`, repeat the BA checkpoint with the user (unattended: park, comment the conflict), then redo 2c only if the scope changed, and 2d. A second handback: park, comment the conflict.
 - `STATUS: done`: `COVERAGE` must read n/n, else re-dispatch once; still not n/n: park, comment the missing criteria. Then step 4.
 
