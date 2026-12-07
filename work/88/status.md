@@ -24,3 +24,5 @@ log:
 - 2026-12-07 reviewer round 2 changes-requested (1 critical: substitutions inside quotes and other nesting forms end push early), 73K
 - 2026-12-07 SM: round 3 under blanket approval (precedent #19); fail-closed fallback design chosen
 - 2026-12-07 dev round 3 dispatched
+- 2026-12-07 dev round 3 done (1796 pass; fuzz 0 other losses, 0 deny changes; timing < 0.32 s)
+- 2026-12-07 reviewer round 3 dispatched

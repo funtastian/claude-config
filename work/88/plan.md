@@ -77,3 +77,6 @@ Steps 1 to 3: no decision, so the command runs without a prompt and can discard 
 - Q3 escaped separators -> yes, Bash `\;` `\|` `\&` and PowerShell backtick-`;` and backtick-`|` do not end the arguments.
 - Q4 Bash backslashes inside option words -> yes, read as the option.
 - Defaults -> keep the earlier defaults; no new issues: anything that needs a full parser becomes a labelled known-limit row.
+
+## Revisions
+- 2026-12-07 (SM, review round 2): push force also asks on short-flag clusters containing f (`-uf`, `-fu`) and on `+refspec`. Push uses the shared argument end only when no nesting opener (Bash backtick, `(`, `{`) follows push on its line; otherwise it reads to the line end as before (fail closed).
