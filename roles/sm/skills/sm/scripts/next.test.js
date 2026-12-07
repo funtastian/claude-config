@@ -118,3 +118,20 @@ test('comma and "and" separated lists after Blocked by all count', () => {
   const eligible = pickNext([issue(9, ['story'], { body: 'Blocked by #5, #6 and #7' }), issue(7, ['story', 'prio:3'])]);
   assert.strictEqual(eligible.number, 7);
 });
+
+test('unattended skips human-step and picks the next ranked item', () => {
+  const issues = [issue(1, ['story', 'prio:1', 'human-step']), issue(2, ['story', 'prio:2'])];
+  assert.strictEqual(pickNext(issues, true).number, 2);
+});
+
+test('unattended with only human-step items gives BACKLOG EMPTY', () => {
+  const out = run(['o/r', 'unattended'], () => JSON.stringify([[issue(1, ['story', 'human-step'])]]));
+  assert.strictEqual(out, 'BACKLOG EMPTY');
+});
+
+test('attended still picks human-step', () => {
+  const issues = [issue(1, ['story', 'prio:1', 'human-step']), issue(2, ['story', 'prio:2'])];
+  assert.strictEqual(pickNext(issues).number, 1);
+  const out = run(['o/r'], () => JSON.stringify([issues]));
+  assert.ok(out.startsWith('#1 '));
+});

@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Usage: node next.js <owner/repo>
+// Usage: node next.js <owner/repo> [unattended]  (unattended also skips human-step items)
 // Prints the next issue to work on, or exactly "BACKLOG EMPTY". GitHub access: gh api (REST) only.
 const { execFileSync } = require('node:child_process');
 
@@ -21,11 +21,12 @@ function blockers(body) {
   return out;
 }
 
-function pickNext(issues) {
+function pickNext(issues, unattended = false) {
   const open = new Set(issues.filter((i) => !i.pull_request).map((i) => i.number));
   const eligible = issues.filter((i) => {
     if (i.pull_request) return false;
     if (names(i).some((n) => SKIP.includes(n))) return false;
+    if (unattended && names(i).includes('human-step')) return false;
     return !blockers(i.body).some((n) => n !== i.number && open.has(n));
   });
   const key = (i) => {
@@ -52,10 +53,10 @@ const defaultGh = (args) => execFileSync('gh', args, { encoding: 'utf8', maxBuff
 
 function run(argv, gh = defaultGh) {
   const repo = argv[0];
-  if (!repo) throw new Error('usage: next.js <owner/repo>');
+  if (!repo) throw new Error('usage: next.js <owner/repo> [unattended]');
   const raw = gh(['api', '--paginate', '--slurp', `repos/${repo}/issues?state=open&per_page=100`]);
   const issues = JSON.parse(raw).flat();
-  const picked = pickNext(issues);
+  const picked = pickNext(issues, argv[1] === 'unattended');
   return picked ? formatIssue(picked) : 'BACKLOG EMPTY';
 }
 

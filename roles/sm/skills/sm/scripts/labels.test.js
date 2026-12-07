@@ -5,7 +5,7 @@ const { STANDARD, missingLabels, run } = require('./labels.js');
 const names = STANDARD.map((l) => l.name);
 
 test('the standard set covers type, sev, prio and status labels', () => {
-  for (const n of ['story', 'bug', 'chore', 'sev:1', 'sev:2', 'sev:3', 'prio:1', 'prio:2', 'prio:3', 'ready', 'in-progress', 'blocked', 'needs-you', 'epic']) {
+  for (const n of ['story', 'bug', 'chore', 'sev:1', 'sev:2', 'sev:3', 'prio:1', 'prio:2', 'prio:3', 'ready', 'in-progress', 'blocked', 'needs-you', 'epic', 'human-step']) {
     assert.ok(names.includes(n), n);
   }
 });
@@ -42,4 +42,15 @@ test('a second run creates nothing', () => {
   const out = run(['o/r'], gh);
   assert.deepStrictEqual(created, []);
   assert.match(out, /0 created/);
+});
+
+test('run creates human-step when only it is missing and lists it; a rerun does not', () => {
+  const without = names.filter((n) => n !== 'human-step');
+  const first = fakeGh(without);
+  const out = run(['o/r'], first.gh);
+  assert.deepStrictEqual(first.created, ['human-step']);
+  assert.match(out, /1 created: human-step/);
+  const second = fakeGh(names);
+  run(['o/r'], second.gh);
+  assert.deepStrictEqual(second.created, []);
 });

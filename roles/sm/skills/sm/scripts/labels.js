@@ -18,6 +18,7 @@ const STANDARD = [
   { name: 'blocked', color: '000000', description: 'Cannot proceed' },
   { name: 'needs-you', color: 'ff7619', description: 'Waiting for the user' },
   { name: 'epic', color: 'ededed', description: 'Tracker, not a work item' },
+  { name: 'human-step', color: 'bfd4f2', description: 'Has a step only the user can do; unattended runs skip it' },
 ];
 
 function missingLabels(existing) {
