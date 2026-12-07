@@ -6,3 +6,5 @@ log:
 - 2026-12-07 reviewer round 1 dispatched
 - 2026-12-07 reviewer round 1 changes-requested (1 important)
 - 2026-12-07 dev round 2 dispatched
+- 2026-12-07 reviewer round 2 changes-requested (1 important: redundant Parent line); SM applied the one-line fix (XS)
+- 2026-12-07 ship
