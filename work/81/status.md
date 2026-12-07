@@ -15,3 +15,5 @@ log:
 - 2026-12-07 reviewer round 1 dispatched
 - 2026-12-07 reviewer round 1 changes-requested (0 critical, 1 important: known-limit row), 86K
 - 2026-12-07 dev round 2 dispatched
+- 2026-12-07 dev round 2 done (1305 pass)
+- 2026-12-07 reviewer round 2 dispatched
