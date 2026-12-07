@@ -4,3 +4,5 @@ log:
 - 2026-12-07 started
 - 2026-12-07 dev round 1 done (roles tests 115 pass)
 - 2026-12-07 reviewer round 1 dispatched
+- 2026-12-07 reviewer round 1 changes-requested (1 important)
+- 2026-12-07 dev round 2 dispatched
