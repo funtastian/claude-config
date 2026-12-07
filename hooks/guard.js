@@ -320,7 +320,9 @@ function dotDiscardRead(text, end, ctx) {
 const isSpace = (c) => c === ' ' || c === '\t' || c === '\n' || c === '\r' || c === '\v' || c === '\f';
 // End index of the word starting at i, or -1 if it cannot be parsed (unterminated quote, $( without ")" ).
 // Bash: backslash escapes any next character, a backtick pair is a substitution. PowerShell: backtick escapes, backslash is plain.
-function gitWordEnd(s, i, ps, limit) {
+// strict (read words): only the dialect's own escape char escapes inside "...", and a backslash or backtick before the closing quote never
+// closes it early (a PowerShell string like "a`" ; " is one word).
+function gitWordEnd(s, i, ps, limit, strict) {
   const n = limit === undefined ? s.length : limit;
   while (i < n) {
     const c = s[i];
@@ -331,9 +333,9 @@ function gitWordEnd(s, i, ps, limit) {
         if (i >= n) return -1;
         const d = s[i];
         if (d === '"') { i++; break; }
-        if (d === '\\' || d === '`') {
+        if (strict ? d === (ps ? '`' : '\\') : (d === '\\' || d === '`')) {
           // A backslash right before the closing quote at the end of a word ("C:\repo\") closes it (PowerShell reading, revealing more words).
-          if (s[i + 1] === '"' && (i + 2 >= n || isSpace(s[i + 2]))) { i += 2; break; }
+          if (!strict && s[i + 1] === '"' && (i + 2 >= n || isSpace(s[i + 2]))) { i += 2; break; }
           if (i + 1 >= n) return -1;
           i += 2; continue;
         }
@@ -448,6 +450,8 @@ function readWord(w, ps) {
       if (e === undefined) { out += c; i++; } else if (e === '\n') i += 2;
       else if (ps && e === '\r' && w[i + 2] === '\n') i += 3;
       else { out += e; i += 2; }
+    } else if (c === ';' || c === '|' || c === '&' || c === '<' || c === '>' || c === ')') {
+      return out; // an unquoted separator ends the word (`-f;`)
     } else { out += c; i++; }
   }
   return out;
@@ -470,7 +474,7 @@ function buildReadWords(text, ps) {
       i = j < 0 ? n : j + 2;
       continue;
     }
-    let e = fails < MAX_READ_FAILS ? gitWordEnd(text, i, ps) : -1;
+    let e = fails < MAX_READ_FAILS ? gitWordEnd(text, i, ps, undefined, true) : -1;
     if (e < 0) {
       fails++;
       e = i + 1;
