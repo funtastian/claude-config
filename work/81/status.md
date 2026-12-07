@@ -13,3 +13,5 @@ log:
 - 2026-12-07 tester dispatched (dev HEAD e898c78)
 - 2026-12-07 tester round 1 pass 9/9, 12 tests added, 28K (commit by SM; tester's commit was blocked by the guard)
 - 2026-12-07 reviewer round 1 dispatched
+- 2026-12-07 reviewer round 1 changes-requested (0 critical, 1 important: known-limit row), 86K
+- 2026-12-07 dev round 2 dispatched
