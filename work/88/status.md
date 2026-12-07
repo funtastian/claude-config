@@ -15,3 +15,5 @@ log:
 - 2026-12-06 architect round 1 111K
 - 2026-12-07 dev round 1 146K OVER BUDGET? (3 code commits; 1655 pass; fuzz 0 non-push ask->allow, push-exception losses are the intended AC)
 - 2026-12-07 tester dispatched (dev HEAD bc50ff4)
+- 2026-12-07 tester round 1 pass 9/9 (+AC10 fuzz for reviewer), 13 rows added
+- 2026-12-07 rebased onto main 245a4eb (#81 merged) before review

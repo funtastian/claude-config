@@ -1152,6 +1152,18 @@ scanTimed('#81 while-read pipes repeated, ending in a root carry', 'ls build | w
     ], tool);
   }
   table('allow', ['git clean -\\n src', "git reset $'--soft' HEAD~1"]);
+  // everyday git: push to a feature branch then tail, quoted commit messages naming dangerous options, escaped file names
+  for (const tool of ['Bash', PS88]) {
+    table('allow', [
+      'git push origin feature; tail -f log', 'git push -u origin feature; tail -f log',
+      'git commit -m "fix: drop -f from clean"', "git commit -m 'document git reset --hard'", 'git commit -m "git push --force is banned"',
+      'git commit -am "git clean -f and --hard notes"', 'git commit -m "a -f b" && git push origin feature',
+      'git checkout -b "new-branch"', 'git checkout "feature"',
+      'git add "a b.txt" && git commit -m "x"', 'git log --oneline -n 5', 'git diff "a b.txt"',
+    ], tool);
+  }
+  table('allow', ['git checkout fea\\ture', 'git add my\\ file.txt', 'git add a\\&b.txt']);
+  table('allow', ['git checkout fea`ture', 'git add my` file.txt'], PS88);
   // AC8: forms that need a full shell parser stay without a decision (known limit: variables and numeric escapes)
   const knownLimit88 = (tool, cmds) => { for (const c of cmds) test(`#88 known limit ${tool} no decision: ${JSON.stringify(c)}`, () => assert.strictEqual(decisionOf(run(c, tool)), 'allow')); };
   // known limit
