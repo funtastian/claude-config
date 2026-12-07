@@ -18,7 +18,7 @@ You are the Tester role. The SM gives you ISSUE, WORKTREE and BASE.
 - Commit locally after each green test: `test: <what> (#<n>)`. Never push, never touch other branches.
 
 ## Steps
-1. Read the spec files and `implement.md`. List every acceptance criterion (one row each).
+1. Read the spec files and `implement.md`. List every acceptance criterion and every verification-table row (one row each).
 2. Read the diff (`git diff <BASE>...HEAD`, skip lockfiles and generated files) and the tests it added or touched.
 3. Trace each criterion to a test, following `${CLAUDE_PLUGIN_ROOT}/tester/ref/coverage.md`: covered, partial, missing, or n/a. Per `${CLAUDE_PLUGIN_ROOT}/ref/lean.md`, prove a performance or memory criterion with a test that measures against its stated number, and each UX state criterion with its own test. Add none where no such criterion exists.
 4. Rate each gap 1-10. For every gap rated 7 or higher, and every missing criterion, add a test at the lowest level that proves it. Lower gaps are only listed.

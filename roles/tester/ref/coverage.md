@@ -4,9 +4,9 @@
 Judge behavioral coverage, not line coverage. A good test fails when behavior changes unexpectedly and survives a refactor. Be thorough but pragmatic: no tests for trivial getters or setters, no chasing 100%.
 
 ## Criteria trace
-For each acceptance criterion in plan.md (or each requirement in issue.md when there is no plan), find the test that proves it:
-- **covered**: a test exercises the criterion's given/when/then and would fail if the behavior broke.
-- **partial**: a test touches it but skips a branch, an error case or a boundary the criterion names.
+For each acceptance criterion in plan.md (or each requirement in issue.md when there is no plan), find the test that proves it. Start from the verification table: each row's input and expected output must appear in a test's setup and assertion.
+- **covered**: a test exercises the criterion's trigger and response, with its table row's input and expected output, and would fail if the behavior broke.
+- **partial**: a test touches it but skips a branch, an error case or a boundary the criterion names, or a table row has no test.
 - **missing**: no test. Never mark covered from a test name alone; read the assertion.
 A criterion marked "behavioral, checked later" in the plan that no test can reach is `n/a`, with the reason. It does not count against the total.
 
