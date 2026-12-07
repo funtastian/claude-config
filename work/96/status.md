@@ -8,3 +8,5 @@ log:
 - 2026-12-07 dev round 2 dispatched
 - 2026-12-07 dev round 2 done
 - 2026-12-07 reviewer round 2 dispatched
+- 2026-12-07 reviewer round 2 changes-requested (1 important: vague knowledge point); SM dropped the point (step 5b already handles candidates), XS
+- 2026-12-07 ship

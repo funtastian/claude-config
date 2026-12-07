@@ -168,6 +168,6 @@ Runs only when the user says the PR is merged (or `next` finds it merged) and th
 ## 11. Epic retrospective
 Runs from step 0 housekeeping, for a merged item whose issue has a `## Parent` epic, when no child of that epic is still open (check with REST) and no comment on the epic starts `## Retro`. Update the main checkout's default branch first so the children's `work/<n>/` files are present. No dispatch; read the data yourself.
 - Read each child's status.md log and review.md/implement.md round notes, and `git diff --stat` of the epic's merged PRs.
-- Review four points: what worked, which items needed rework rounds, which roles ran OVER BUDGET, which knowledge candidates were kept but never accepted.
+- Review three points: what worked, which items needed rework rounds, which roles ran OVER BUDGET.
 - File each follow-up through step 8 (issues, not fixes).
-- Post one comment on the epic starting `## Retro`: the four points in at most 8 lines, plus the numbers of the issues filed. Then close the epic.
+- Post one comment on the epic starting `## Retro`: the three points in at most 8 lines, plus the numbers of the issues filed. Then close the epic.
