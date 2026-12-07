@@ -851,9 +851,9 @@ table('allow', ['grep -rl -e foo . | xargs rm -rf', 'grep -rl --regexp=foo . | x
 table('deny', ['rm -rf $HOME\\ Documents', 'rm -rf ~\\ x', "pwsh -c 'Remove-Item -Recurse -Force $HOME\\ x'",
   "pwsh -Command 'Remove-Item -Recurse -Force $HOME\\ x'", "powershell -c 'Remove-Item -Recurse -Force $env:USERPROFILE\\ x'"]);
 table('deny', [RIF + '$env:USERPROFILE' + '\\'.repeat(12)], 'PowerShell');
-// AC9: KNOWN LIMITS (#81): stage.del is set by any delete word in a stage. Both are allowed today but should deny.
-table('allow', ['find . -name x | xargs dirname rm | xargs rm -rf']); // known limit: see #81
-table('allow', ['Get-ChildItem . -Recurse -Include *.tmp | Select-Object -ExpandProperty Directory -OutVariable del | Remove-Item -Recurse -Force'], 'PowerShell'); // known limit: see #81
+// AC9 (#81, fixed): a stage is the delete stage only when its command word is a delete command.
+table('deny', ['find . -name x | xargs dirname rm | xargs rm -rf']);
+table('deny', ['Get-ChildItem . -Recurse -Include *.tmp | Select-Object -ExpandProperty Directory -OutVariable del | Remove-Item -Recurse -Force'], 'PowerShell');
 // AC10: timing (500 KB) for each new check
 scanTimed('dd continuation repeated', 'dd if=x \\\n'.repeat(KB500 / 10), 'allow');
 scanTimed('dd continuation repeated, ending in a device write', 'dd if=x \\\n'.repeat(KB500 / 10) + 'of=/dev/sda', 'deny');
@@ -1038,3 +1038,55 @@ scanTimed('grep -e with a long space run', "grep -rl -e" + ' '.repeat(KB500) + "
     timedRun('86 switch main 2>x repeated + -f', rep86('git switch main 2>x ') + '-f', 'ask', tool, LC86);
   }
 }
+
+// ==== #81: the delete stage is marked by its command word, not by any delete word
+const GCI = 'Get-ChildItem . -Recurse -Include *.tmp | ';
+// AC2: a stage that only mentions a delete word no longer keeps the filtered . exemption
+table('deny', ['find . -name x | xargs dirname del | xargs rm -rf', 'find . -name x | sudo xargs dirname rm | xargs rm -rf',
+  'grep -rl foo . | xargs dirname rm | xargs rm -rf', 'find . -name x | grep -v rm | xargs rm -rf']);
+table('deny', [GCI + 'Select-Object -ExpandProperty Directory -OutVariable rm | Remove-Item -Recurse -Force',
+  GCI + 'Select-Object -ExpandProperty Directory -OutVariable ri | Remove-Item -Recurse -Force'], 'PowerShell');
+// AC3: a middle stage whose command word is a delete command (also behind xargs / sudo) stays a delete stage
+table('allow', ['find . -name x | xargs rm -rf | xargs rm -rf', 'find . -name x -print0 | xargs -0 rm -rf | xargs rm -rf',
+  'find . -name x | xargs -r rm -rf | xargs rm -rf', 'find . -name x | sudo xargs rm -rf | xargs rm -rf',
+  'find . -name x | xargs sudo rm -rf | xargs rm -rf', 'find . -name "*.bak" | xargs rm -rf', 'find . -name x -print0 | xargs -0 rm -rf',
+  'grep -rl foo . | xargs rm -rf', "find . -name '*.bak' | sudo xargs rm -rf", "find . -name '*.bak' | xargs sudo rm -rf",
+  'find . -name x | xargs -n 1 rm -rf | xargs rm -rf', 'find . -name x | xargs --max-args=1 rm -rf | xargs rm -rf']);
+table('allow', [GCI + 'Remove-Item -Recurse -Force', GCI + 'ri -Recurse -Force', GCI + 'rm -Recurse -Force'], 'PowerShell');
+// xargs options with a value must not eat the command word
+table('deny', ['find . -name x | xargs -I {} dirname rm | xargs rm -rf', 'find . -name x | xargs -I{} dirname rm | xargs rm -rf',
+  "find . -name x | xargs -I '{}' dirname rm | xargs rm -rf"]);
+// AC4: a quoted rm run never closes at a quoted separator
+table('deny', [`bash -c 'for f in build/*; do rm -rf "$f"; done; ls /'`, `bash -c 'for f in build/*; do rm -rf "$f"; ls ~; done'`,
+  `bash -c 'for f in build/*; do rm -rf "$f"; done; for g in /*; do echo "$g"; done'`]); // known limit (over-deny): see #81
+// AC5: the echoed quoted / is pipe carry
+table('deny', [`echo "for /" | bash -c 'while read x; do rm -rf build; done'`]); // known limit (over-deny): see #81
+// AC6: the quoted for-loop rule is Bash-only
+table('allow', [`wsl bash -c 'for f in /*; do rm -rf "$f"; done'`, `wsl bash -c 'for f in ~/*; do rm -rf "$f"; done'`], 'PowerShell'); // known limit (gap): see #81
+// AC7: real wipes stay denied
+table('deny', [`bash -c 'for f in /*; do rm -rf "$f"; done; ls /'`, `bash -c 'for f in build/*; do rm -rf "$f"; done; rm -rf /'`,
+  `bash -c 'rm -rf build; rm -rf ~'`, `echo / | bash -c 'while read x; do rm -rf "$x"; done'`,
+  `find / -print | bash -c 'while read f; do rm -rf "$f"; done'`]);
+// AC9: timing. The rows use `rm -f` because an `xargs rm` run is not bare and never closes at `;` (run-closing logic, out of scope).
+// The deny row after the next one also denies on BASE through that open run; the sudo and PowerShell rows cover the new check on 500 KB.
+table('deny', ['find . -name x | xargs rm -rf; find . -name x | xargs rm -rf']); // known limit (over-deny): see #81 - an xargs rm run is not bare and never closes at ;
+// value token that splits into two words: the real command word is dirname
+table('deny', ['find . -name x | xargs -E a=rm dirname | xargs rm -rf', "find . -name x | xargs -I '{} rm' dirname '{} rm' | xargs rm -rf"]);
+scanTimed('#81 xargs rm stages repeated', 'find . -name x | xargs rm -f; '.repeat(KB500 / 30), 'allow');
+scanTimed('#81 xargs rm stages repeated, ending in a dirname rm', 'find . -name x | xargs rm -f; '.repeat(KB500 / 30) + 'find . -name x | xargs dirname rm | xargs rm -rf', 'deny');
+scanTimed('#81 many sudo words before a transform', 'find . -name x | ' + 'sudo '.repeat(KB500 / 5) + 'dirname rm | xargs rm -rf', 'deny');
+scanTimed('#81 PowerShell Remove-Item stages repeated', (GCI + 'Remove-Item -Recurse -Force; ').repeat(KB500 / 76), 'allow', 'PowerShell');
+scanTimed('#81 PowerShell stages repeated, ending in the transform form', (GCI + 'Remove-Item -Recurse -Force; ').repeat(KB500 / 76) + GCI + 'Select-Object -OutVariable del | Remove-Item -Recurse -Force', 'deny', 'PowerShell');
+scanTimed('#81 many xargs value options', 'find . -name x | xargs ' + '-n 1 '.repeat(KB500 / 5) + 'dirname rm | xargs rm -rf', 'deny');
+scanTimed('#81 xargs -I with 500 KB of blanks', 'find . -name x | xargs -I' + ' '.repeat(KB500) + '{} dirname rm | xargs rm -rf', 'deny');
+scanTimed('#81 many xargs flags before rm', 'find . -name x | xargs ' + '-0 '.repeat(KB500 / 3) + 'rm -rf | xargs rm -rf', 'allow');
+// tester: everyday allows next to the command-word model, and 500 KB pairs
+table('allow', ['rm -rf build', 'rm -rf build dist node_modules', 'rm -rf ./build/*', 'sudo rm -rf dist']);
+table('allow', ['for f in build/*; do rm -rf "$f"; done', 'for f in *.tmp; do rm -f "$f"; done', 'for f in ./out/*.o; do rm "$f"; done']);
+table('allow', ['ls build | while read f; do rm -rf "build/$f"; done', 'find build -name "*.o" | while read f; do rm -f "$f"; done',
+  'cat list.txt | xargs rm -rf', 'ls *.tmp | xargs rm -f']);
+table('deny', [`wsl bash -c 'for f in /*; do rm -rf "$f"; done'`]); // AC6: the Bash-tool row stays deny
+scanTimed('#81 for loops repeated', 'for f in build/*; do rm -rf "$f"; done; '.repeat(KB500 / 38), 'allow');
+scanTimed('#81 for loops repeated, ending in a root loop', 'for f in build/*; do rm -rf "$f"; done; '.repeat(KB500 / 38) + 'for f in /*; do rm -rf "$f"; done', 'deny');
+scanTimed('#81 while-read pipes repeated', 'ls build | while read f; do rm -f "build/$f"; done; '.repeat(KB500 / 50), 'allow');
+scanTimed('#81 while-read pipes repeated, ending in a root carry', 'ls build | while read f; do rm -f "build/$f"; done; '.repeat(KB500 / 50) + 'echo / | while read x; do rm -rf "$x"; done', 'deny');
