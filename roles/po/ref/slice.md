@@ -13,7 +13,7 @@ Break an epic or too-big story into **tracer-bullet slices**: tickets that each 
 - No file paths or code snippets in bodies: they go stale. Exception: a snippet that pins a decision more exactly than prose (state machine, schema, type shape); trim it to the decision-rich part.
 
 ## Brief (project-sized epics only)
-Post one comment on the epic, headed `## Brief`, so later slices and the BA can read it. Keep it under a page; slices and their `Done when:` must trace back to it.
+Post one comment on the epic, headed `## Brief`. Keep it under a page; slices and their `Done when:` must trace back to it. Mark anything not in the epic or its comments as an assumption. The BA sees only a child's title and body, so copy into each child body the one or two brief lines that bound it (goal and non-goal), plus `Parent: #<epic>`.
 ```
 ## Brief
 **Problem:** <who hurts, and how>
