@@ -607,6 +607,7 @@ function gitScan(text, ps) {
   let argIdx = null;
   let plain = null;
   let gitFrom = 0;
+  let firstShifter = null;
   let cmtTable = null;
   let words = null;
   const tables = new Map();
@@ -622,7 +623,16 @@ function gitScan(text, ps) {
       }
       const idx = (argIdx ??= buildArgIndex(text, ps));
       // Shared end only when the git word is outside every quote in both readings and the line is plain; else the later of the two ends.
-      if (plain.nextBad[gitFrom] >= plain.nextLf[gitFrom] && !idx.hiddenPlain[gitFrom] && !idx.hiddenShell[gitFrom]) return idx.nextTerm[p];
+      // Also: every char from the text start to the git line's LF is plain (no escapes, substitutions or typographic quotes), and nothing before
+      // the git word can hide a quote char from the readings (a comment, a heredoc or a here-string). Then the readings can be trusted.
+      firstShifter ??= text.search(/#|<<|@['"]/);
+      if (
+        plain.nextBad[0] >= plain.nextLf[gitFrom] &&
+        (firstShifter < 0 || firstShifter >= gitFrom) &&
+        !idx.hiddenPlain[gitFrom] &&
+        !idx.hiddenShell[gitFrom]
+      )
+        return idx.nextTerm[p];
       return Math.max(idx.nextTerm[p], plain.nextLf[p]);
     },
     pushEnd: (p) => ctx.argEnd(p),

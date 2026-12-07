@@ -57,6 +57,13 @@ The git scan in hooks/guard.js now (1) extends the shared argument end (`buildAr
 - Fuzz: new parts for odd-quote comment or heredoc before the git line, and real quoted arguments (with separators or an LF) and non-plain words. On the old code the fuzz finds 9 other losses in 30000; on the fix seeds 1-3 give 0 other losses and 0 deny changes (Bash push exception 212/213/213, PowerShell 243/273/257).
 - Verification: node --test hooks/ -> 1868 tests, 1867 pass, 0 fail, 1 skipped; node work/88/timing.js -> all shapes under 330 ms.
 
+## Review round 6 (SM decision: stricter trust test)
+- Round 5 Critical (readings trusted although a hidden quote char shifts both; git inside a quoted string run by a nested shell) -> fixed. The shared early end now also needs: every char from the text start to the git line's LF is plain (`plain.nextBad[0] >= plain.nextLf[gitFrom]`) and no `#`, `<<`, `@'` or `@"` before the git word. The first such position is computed once per text (`firstShifter`, linear). Otherwise the later fallback end, as before.
+- Ask rows added for every round 5 example (comment, CRLF comment, `$(...)` quote, heredoc, here-string, typographic-quote `iex` with no prefix; force and main, both tools). Allow rows kept: `git commit -m "msg" && git push origin feature; tail -f log`, `git push origin feature; tail -f log`.
+- Minor (`git push origin $x` + LF + `--force`): not changed. The token is a separate command, so it fits the push exception. Pinned with an allow row in both tools.
+- Fuzz: new nested-shell part (`bash -c`, `sh -c`, `zsh -c`, `powershell -c`, `pwsh -Command`, `iex`, `Invoke-Expression`) after an odd-quote comment, heredoc, here-string, `$(..."'"...)` or a block comment, plus the typographic-quote `iex`. HEAD must ask wherever BASE asks. On the round 5 guard it finds 3343 losses in 8000; on this fix 0 (seeds 1-3, all exit 0).
+- Verification: seeds 1-3 (100000) other losses 0, deny changes 0; Bash push exception 207/208/211, PowerShell 236/265/251; timing.js all shapes under 330 ms; node --test hooks/ -> 1894 tests, 1893 pass, 0 fail, 1 skipped.
+
 ## Knowledge candidates
 - Plain reading / shell reading: the two readings of the git argument index; the argument end is the later of the two (seen: guard.js buildArgIndex).
 - Read word: a word with quotes and escapes removed; since #88 a git rule fires on the raw or the read word (seen: guard.js readWord).
@@ -64,6 +71,7 @@ The git scan in hooks/guard.js now (1) extends the shared argument end (`buildAr
 - Push exception: the only ask->no decision change allowed in the #88 fuzz: a push whose force / main token lies after push's own arguments, on a line whose span is plain (seen: work/88/fuzz.js pushTag, plainSpan).
 
 ## Out of scope
+- Nested-shell form with clean or reset after an odd-quote comment gave no decision on BASE too; the round 6 trust test closes it as a side effect.
 - guard.js (`start` regex): the `git` command word itself is not read with quotes removed (`"git" reset --hard`).
 - `wordScan` (unparseable words in quoted mentions) keeps raw rules only.
 - work/86/fuzz.js continuation literal bug stays in #86's script.

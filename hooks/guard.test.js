@@ -1218,6 +1218,25 @@ scanTimed('#81 while-read pipes repeated, ending in a root carry', 'ls build | w
     asks88(tool, ['git checkout main $x "a\nb" -f'], LC88);
     asks88(tool, ['git reset HEAD~1 $x "a\nb" --hard'], 'reset');
   }
+  // Round 6: git inside a quoted string that a nested shell runs, after something that hides a quote char from the readings.
+  const nb = `bash -c 'git push origin "'"a;b"'" --force x'`;
+  const nbm = `sh -c 'git push origin "'"a;b"'" main x'`;
+  const sub6 = `x="$(echo "'")"; `;
+  const hd6 = "cat <<EOF\nit's\nEOF\n";
+  asks88('Bash', ["# it's\n" + nb, "# it's\r\n" + nb, sub6 + nb, sub6 + 'cd y; ' + nb, hd6 + nb], FP88);
+  asks88('Bash', ["# it's\n" + nbm, sub6 + nbm, hd6 + nbm], MM88);
+  const ps1 = "powershell -c 'git push origin ''a;b'' --force x'";
+  const ps2 = "iex 'git push origin ''a;b'' --force x'";
+  const ps3 = "iex 'git push origin ''a;b'' main x'";
+  const hs6 = "$x = @'\nit's\n'@\n";
+  asks88(PS88, ["# it's\n" + ps1, "# it's\r\n" + ps1, "# it's\nInvoke-Expression 'git push origin ''a;b'' --force x'", "# it's\n" + ps2,
+    "# it's\npwsh -Command 'git push origin ''a;b'' --force x'", hs6 + ps2, '$x = "$(echo "\'")"; ' + ps2, "iex ‘git push origin ''a;b'' --force x\n’"], FP88);
+  asks88(PS88, ["# it's\n" + ps3, hs6 + ps3, '$x = "$(echo "\'")"; ' + ps3, "iex ‘git push origin ''a;b'' main x\n’"], MM88);
+  for (const tool of ['Bash', PS88]) {
+    table('allow', ['git commit -m "msg" && git push origin feature; tail -f log', 'git push origin feature; tail -f log'], tool);
+    // a token on its own line after a non-plain push line is a separate command: part of the push exception
+    table('allow', ['git push origin $x\n--force'], tool);
+  }
   // everyday lines stay without a decision
   for (const tool of ['Bash', PS88]) {
     table('allow', ['git checkout main; tail -f log', 'git clean -n; ls -F', 'git push origin feature; tail -f log', 'git reset HEAD~1; tail -f log', 'git restore --staged src; rm -f x',

@@ -175,4 +175,48 @@ for (const [tool, ps] of [['Bash', false], ['PowerShell', true]]) {
   for (const c of push) console.log(`  push exception example: ${JSON.stringify(c)}`);
   if (other.length) fail = true;
 }
+
+// Round 6: git inside a quoted string that a nested shell runs, after something that hides a quote char from the readings (odd-quote comment,
+// heredoc, here-string, a quote inside "$(...)") or typographic quotes. The token lies in push's own arguments, so HEAD must ask whenever BASE asks.
+{
+  const NL = (r) => (r() < 0.3 ? '\r\n' : '\n');
+  const TOK = ['--force', '-f', 'main', 'master', '--force-with-lease'];
+  const MID = ['a;b', 'a|b', 'x y;z', 'a&b'];
+  const stats = {};
+  const bad = [];
+  for (const [tool, ps] of [['Bash', false], ['PowerShell', true]]) {
+    const r = mulberry32(seed + 77 + (ps ? 1000003 : 0));
+    const pick = (a) => a[Math.floor(r() * a.length)];
+    let n = 0, asked = 0;
+    for (let i = 0; i < Math.max(1000, Math.floor(count / 5)); i++) {
+      const tok = pick(TOK), mid = pick(MID), extra = r() < 0.5 ? ' x' : '';
+      let cmd;
+      const kind = Math.floor(r() * 6);
+      if (!ps) {
+        const sh = pick(['bash -c', 'sh -c', 'bash -lc', 'zsh -c']);
+        const inner = `git push origin "'"${mid}"'" ${tok}${extra}`;
+        const call = `${sh} '${inner}'`;
+        const pre = [`# it's${NL(r)}`, `x="$(echo "'")"; `, `cat <<EOF\nit's\nEOF\n`, `echo a # it's${NL(r)}`, `cat <<'EOF'\n"it's\nEOF\n`, `# "${NL(r)}`][kind];
+        cmd = pre + call;
+      } else {
+        const sh = pick(['powershell -c', 'pwsh -Command', 'Invoke-Expression', 'iex', 'powershell -Command']);
+        const inner = `git push origin ''${mid}'' ${tok}${extra}`;
+        const call = `${sh} '${inner}'`;
+        const pre = [`# it's${NL(r)}`, `$x = "$(echo "'")"; `, `$x = @'\nit's\n'@\n`, `<# it's #>${NL(r)}`, `$x = @"\nit's\n"@\n`, ''][kind];
+        cmd = kind === 5 ? `${pick(['iex', 'Invoke-Expression'])} \u2018git push origin ''${mid}'' ${tok}${extra}\n\u2019` : pre + call;
+      }
+      n++;
+      const b = jb(cmd, ps);
+      const h = jh(cmd, ps);
+      const bd = b ? b[0] : 'allow';
+      const hd = h ? h[0] : 'allow';
+      if (bd === 'ask' && hd === 'allow') bad.push(cmd);
+      if (hd === 'ask') asked++;
+    }
+    stats[tool] = { total: n, headAsks: asked };
+  }
+  console.log(`nested-shell parts: ${JSON.stringify(stats)}; ask->no decision: ${bad.length}`);
+  for (const c of bad.slice(0, 20)) console.log(`  NESTED LOSS: ${JSON.stringify(c)}`);
+  if (bad.length) fail = true;
+}
 process.exit(fail ? 1 : 0);
