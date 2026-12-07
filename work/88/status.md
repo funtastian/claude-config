@@ -13,3 +13,5 @@ log:
 - 2026-12-06 architect round 1 done, 18 tasks, coverage 10/10
 - 2026-12-06 dev round 1 dispatched
 - 2026-12-06 architect round 1 111K
+- 2026-12-07 dev round 1 146K OVER BUDGET? (3 code commits; 1655 pass; fuzz 0 non-push ask->allow, push-exception losses are the intended AC)
+- 2026-12-07 tester dispatched (dev HEAD bc50ff4)
