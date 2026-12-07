@@ -164,3 +164,10 @@ Runs only when the user says the PR is merged (or `next` finds it merged) and th
 - `STATUS: none`: stop. `STATUS: prepared`: show the stages and release notes in at most 10 lines, link deploy.md.
 - For each stage in order, ask the user: "Run <stage>?". Only on an explicit yes for that stage dispatch `roles:release` with `MODE: run`, `STAGE: <name>`, `APPROVED=yes (user, <date>)`. Silence, "later" or a yes for another stage is not a yes. On `STATUS: gate-failed` report the failed check and stop; an override needs the user's stated reason, which you pass on.
 - Unattended: never dispatch `run`. Park the item: label `needs-you`, comment the path to the prepared deploy.md and which stages await the user's yes.
+
+## 11. Epic retrospective (after the user merges)
+Runs when a merged item's issue has a `## Parent` epic and no other child of that epic is open (check with REST). No dispatch; read the data yourself, nothing is fixed here.
+- Read each child's status.md log and review.md/implement.md round notes, and `git diff --stat` of the epic's merged PRs.
+- Review four points: what worked, which items needed rework rounds, which roles ran OVER BUDGET, which knowledge candidates were kept but never accepted.
+- File each follow-up through step 8 (issues, not fixes).
+- Post one comment on the epic: the four points in at most 8 lines, plus the numbers of the issues filed.

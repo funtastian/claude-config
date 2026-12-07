@@ -35,3 +35,5 @@ Measured native figures: Dev 23-51K (one lane L Dev 96K), Reviewer 29-46K (one s
 | Reviewer | 100K | 1-2 | native security-heavy review 94K (#18); allows for security items, which go to lane L |
 
 Rerun check: the next item of each lane (S, M, L) after this table is merged must have every role dispatch logged and none over budget. If one is over, file a new issue (trim or re-budget) rather than reopening the budget item. Estimates are corrected by the first native figures.
+
+The epic retrospective (SM step 11) is done by the SM itself, so it has no dispatch and no budget.
