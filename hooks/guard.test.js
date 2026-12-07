@@ -1090,3 +1090,181 @@ scanTimed('#81 for loops repeated', 'for f in build/*; do rm -rf "$f"; done; '.r
 scanTimed('#81 for loops repeated, ending in a root loop', 'for f in build/*; do rm -rf "$f"; done; '.repeat(KB500 / 38) + 'for f in /*; do rm -rf "$f"; done', 'deny');
 scanTimed('#81 while-read pipes repeated', 'ls build | while read f; do rm -f "build/$f"; done; '.repeat(KB500 / 50), 'allow');
 scanTimed('#81 while-read pipes repeated, ending in a root carry', 'ls build | while read f; do rm -f "build/$f"; done; '.repeat(KB500 / 50) + 'echo / | while read x; do rm -rf "$x"; done', 'deny');
+
+// ==== #88: git rules: block comments, escaped quotes and separators, quotes and escapes inside option words, push argument reach ====
+{
+  const PS88 = 'PowerShell';
+  const rep88 = (s) => s.repeat(Math.ceil(KB500 / s.length));
+  const LC88 = 'local changes';
+  const UT88 = 'untracked';
+  const FP88 = 'Force push';
+  const asks88 = (tool, cmds, keyword) => { for (const c of cmds) test(`#88 ${tool} ask (${keyword}): ${JSON.stringify(c)}`, () => { const r = run(c, tool); assert.strictEqual(decisionOf(r), 'ask'); assert.ok(reasonOf(r).includes(keyword), reasonOf(r)); }); };
+  // AC1: block comments and escaped quotes do not end or hide git's arguments
+  asks88(PS88, ['git checkout main a.js <# n #> -f'], LC88);
+  asks88(PS88, ['git clean src <# n #> -f', 'git clean src <# n\n#> -f', 'git clean src `"x" ; " -f', 'git clean src "a`" ; " -f'], UT88);
+  asks88(PS88, ['git reset HEAD~1 <# n #> --hard', 'git <# n #> reset --hard'], 'reset');
+  asks88('Bash', ['git clean src \\"x" ; " -f', 'git clean src "a\\" ; " -f'], UT88);
+  asks88('Bash', ["git checkout main a.js \\'x' ; ' -f"], LC88);
+  // AC5: escaped separators do not end the arguments
+  asks88('Bash', ['git clean src \\; -f', 'git clean src \\| -f', 'git clean src \\& -f'], UT88);
+  asks88('Bash', ['git checkout main a.js \\; -f'], LC88);
+  asks88('Bash', ['git push origin feature \\; --force'], FP88);
+  asks88(PS88, ['git clean src `; -f', 'git clean src `| -f'], UT88);
+  asks88(PS88, ['git push origin feature `; --force'], FP88);
+  for (const tool of ['Bash', PS88]) {
+    // AC6: push reads only its own arguments
+    table('allow', [
+      'git push origin x; tail -f log', 'git push origin feature && rm -f x', 'git push origin feature && echo --force', 'git push origin feature && git checkout main',
+      'git push origin feature | grep -f pats', 'git push origin feature # main', 'git push origin feature\ngit log main', 'git push origin feature #  ls -F',
+    ], tool);
+    asks88(tool, ['git push origin feature --force', 'git push origin feature 2>x -f'], FP88);
+    asks88(tool, ['git push origin main 2>&1 | tail -3', 'git push origin feature:main'], 'main');
+  }
+  // Round 3: any nesting opener after push makes push read to the line end (fails closed)
+  asks88('Bash', [
+    'git push origin "$(echo "a;b")" --force', 'git push origin "$(git log -1 --format="%h|%s" | cut -c1-3)" --force',
+    'git push origin "`echo "a;b"`" --force', 'git push origin ${x:-a;b} --force', 'git push origin ${x:-a|b} --force',
+    'git push origin <(echo a; echo b) --force', 'git push origin >(cat; true) --force', 'git push origin $(case x in a) echo a;; esac) --force',
+    'git push origin $(a; b) --force', 'git push origin `a; b` --force', 'git push origin $((1;2)) --force',
+  ], FP88);
+  asks88(PS88, [
+    'git push origin "$(echo "a;b")" --force', 'git push origin {a; b} --force', 'git push origin @{a=1; b=2} --force',
+    'git push origin (a; b) --force', 'git push origin $(a; b) --force', 'git push origin @(a; b) --force',
+  ], FP88);
+  asks88('Bash', ['git push origin "$(echo "a;b")" main', 'git push origin ${x:-a;b} main'], 'main');
+  asks88(PS88, ['git push origin {a; b} main', 'git push origin @{a=1; b=2} main'], 'main');
+  asks88('Bash', ['git push origin \\\n--force'], FP88);
+  asks88(PS88, ['git push origin `\n--force'], FP88);
+  // AC2 / AC3 / AC4 / AC6: every git word is read with its quotes and escapes removed (reset and push)
+  for (const tool of ['Bash', PS88]) {
+    asks88(tool, ['git reset --"hard"', "git reset HEAD~1 --'merge'", 'git re"set" --hard'], 'reset');
+    asks88(tool, ['git push --"force" origin feature', "git push origin feature -'f'", 'git p"ush" origin feature --force'], FP88);
+    asks88(tool, ['git "push" origin main', 'git push origin m"ain"'], 'main');
+  }
+  asks88('Bash', ['git reset "--"hard', "git reset $'--hard'", 'git reset --ha\\rd', 'git "re"set --hard', 'git re\\set --hard'], 'reset');
+  asks88('Bash', ['git push origin feature \\-\\-force'], FP88);
+  asks88(PS88, ['git reset --`hard', 'git re`set --hard'], 'reset');
+  asks88(PS88, ['git push origin feature --for`ce'], FP88);
+  // AC2 / AC3 / AC4: the other git rules read partly quoted and escaped words too
+  for (const tool of ['Bash', PS88]) {
+    asks88(tool, ['git clean -"f"', "git clean src -'fd'"], UT88);
+    asks88(tool, ['git checkout main a.js -"f"', 'git switch --"discard-changes" main', 'git restore --staged --"worktree" a.js', 'git "checkout" .'], LC88);
+    asks88(tool, ['git branch -"D" x'], 'branch');
+    asks88(tool, ['git stash dr"op"', "git st'ash' clear"], 'stash');
+  }
+  asks88('Bash', ['git clean "-"f', "git clean $'-f'", 'git clean -\\f'], UT88);
+  asks88('Bash', ['git branch -\\D x'], 'branch');
+  asks88('Bash', ["git stash $'drop'"], 'stash');
+  asks88('Bash', ['git checkout \\.', "git checkout .''"], LC88);
+  asks88(PS88, ['git switch --`discard-changes main', 'git checkout `.', 'git checkout main <# n #> a.js -f'], LC88);
+  // round 2: a separator inside a command substitution does not end the outer command's arguments
+  asks88('Bash', ['git push origin $(git branch --show-current | tr -d x) --force', 'git push origin `echo x; true` --force'], FP88);
+  asks88('Bash', ['git push origin $(git branch --show-current | head -1) main'], 'main');
+  asks88(PS88, ['git push origin (git branch --show-current | Select-Object -First 1) --force', "git push origin $(git branch --show-current | Select-Object -First 1) --force", "git push origin $(git branch --show-current; '') --force"], FP88);
+  for (const tool of ['Bash', PS88]) {
+    asks88(tool, ['git clean $(echo x | cat) -f'], UT88);
+    asks88(tool, ['git checkout main $(echo x | cat) a.js -f', 'git checkout main $(echo x | cat) -f'], LC88);
+    asks88(tool, ['git push -uf origin feature', 'git push -fu origin feature', 'git push origin +feature', 'git push origin +HEAD:main', 'git push origin "+feature"'], FP88);
+    table('allow', ['git push -u origin feature', 'git push origin feature; echo +x'], tool);
+  }
+  asks88('Bash', ['git clean `echo x | cat` -f'], UT88);
+  // AC7: quoted and escaped spellings of safe options stay without a decision
+  for (const tool of ['Bash', PS88]) {
+    table('allow', [
+      'git push --"force-with-lease" origin feature', 'git push origin fe"ature"', 'git clean -"n" src', 'git reset --"soft" HEAD~1', 'git branch -"d" x',
+      'git stash p"op"', 'git checkout m"ain"', "git switch m'ain'",
+    ], tool);
+  }
+  table('allow', ['git clean -\\n src', "git reset $'--soft' HEAD~1"]);
+  // everyday git: push to a feature branch then tail, quoted commit messages naming dangerous options, escaped file names
+  for (const tool of ['Bash', PS88]) {
+    table('allow', [
+      'git push origin feature; tail -f log', 'git push -u origin feature; tail -f log',
+      'git commit -m "fix: drop -f from clean"', "git commit -m 'document git reset --hard'", 'git commit -m "git push --force is banned"',
+      'git commit -am "git clean -f and --hard notes"', 'git commit -m "a -f b" && git push origin feature',
+      'git checkout -b "new-branch"', 'git checkout "feature"',
+      'git add "a b.txt" && git commit -m "x"', 'git log --oneline -n 5', 'git diff "a b.txt"',
+    ], tool);
+  }
+  table('allow', ['git checkout fea\\ture', 'git add my\\ file.txt', 'git add a\\&b.txt']);
+  table('allow', ['git checkout fea`ture', 'git add my` file.txt'], PS88);
+  // AC8: forms that need a full shell parser stay without a decision (known limit: variables and numeric escapes)
+  const knownLimit88 = (tool, cmds) => { for (const c of cmds) test(`#88 known limit ${tool} no decision: ${JSON.stringify(c)}`, () => assert.strictEqual(decisionOf(run(c, tool)), 'allow')); };
+  // known limit
+  knownLimit88('Bash', ['f=f; git clean -$f', "git reset $'\\x2d-hard'", "git clean $'\\055f'"]);
+  knownLimit88(PS88, ["$f='f'; git clean -$f"]);
+  // Whitelist argument end (round 4): a span with anything the shell may read differently reads to the line end, so these still ask.
+  const MM88 = 'main/master';
+  asks88('Bash', ['git push origin feature >| out --force', 'git push origin feature 2>| out --force', 'git push origin x\\ #y --force', 'git push origin x\\\t#y --force',
+    'git push origin x #y --force', 'git push origin x\u000b#y --force', 'git push origin x\f#y --force'], FP88);
+  asks88('Bash', ['git push origin feature >|out main', 'git push origin x\\ #y main', 'git push origin x #y main', 'git push origin x\u000b#y main', 'git push origin x\f#y main'], MM88);
+  asks88(PS88, ['git push origin x` #y --force', 'git push --% origin x; --force', 'git push --% origin x #y --force', 'git push --% origin x & --force', 'git --% push origin x; --force',
+    'git push origin ‘a;b’ --force', 'git push origin “a;b” --force', "git push origin ‘a'';b’ --force"], FP88);
+  asks88(PS88, ['git push --% origin x; main', 'git push origin „a;b” main', 'git push origin x` #y main'], MM88);
+  asks88('Bash', ['git clean src >| out -f', 'git clean src\\ #y -f', 'git clean src x #y -f'], UT88);
+  asks88(PS88, ['git clean src --% x; -f', 'git clean src ‘a;b’ -f', 'git clean src` #y -f'], UT88);
+  asks88('Bash', ['git checkout main src >| out -f', 'git checkout main src\\ #y -f'], LC88);
+  asks88('Bash', ['git reset HEAD~1 >| out --hard', 'git reset HEAD~1\\ #y --hard'], 'reset');
+  asks88(PS88, ['git reset HEAD~1 --% x; --hard', 'git reset HEAD~1 ‘a;b’ --hard'], 'reset');
+  // Round 5: an odd quote on an earlier line (comment, heredoc body) must not shift the quote state; multi-line quoted arguments on non-plain lines.
+  asks88('Bash', ['# say "hi\ngit push origin "a;b" --force', '# say "hi\ngit push origin feature -o "ci.skip; x" --force', "echo a #'\ngit push origin x '; ' --force",
+    "git commit -F- <<EOF\nDon't\nEOF\ngit push origin x '| ' -f"], FP88);
+  asks88(PS88, ['# say "hi\ngit push origin "a;b" --force', '# say "hi\ngit push origin feature -o "ci.skip; x" --force', "echo a #'\ngit push origin x '; ' --force"], FP88);
+  asks88('Bash', ["# it's\ngit push origin 'a;b' main", "echo a #'\ngit push origin x '; ' main"], MM88);
+  asks88(PS88, ["# it's\ngit push origin 'a;b' main", "echo a #'\ngit push origin x '; ' main"], MM88);
+  asks88('Bash', ["echo a #'\ngit clean x '; ' -f"], UT88);
+  for (const tool of ['Bash', PS88]) {
+    asks88(tool, ['git clean $x "a\nb" -f', 'git clean é "a\nb" -f', "git clean src % 'a\nb' -f"], UT88);
+    asks88(tool, ['git checkout main $x "a\nb" -f'], LC88);
+    asks88(tool, ['git reset HEAD~1 $x "a\nb" --hard'], 'reset');
+  }
+  // Round 6: git inside a quoted string that a nested shell runs, after something that hides a quote char from the readings.
+  const nb = `bash -c 'git push origin "'"a;b"'" --force x'`;
+  const nbm = `sh -c 'git push origin "'"a;b"'" main x'`;
+  const sub6 = `x="$(echo "'")"; `;
+  const hd6 = "cat <<EOF\nit's\nEOF\n";
+  asks88('Bash', ["# it's\n" + nb, "# it's\r\n" + nb, sub6 + nb, sub6 + 'cd y; ' + nb, hd6 + nb], FP88);
+  asks88('Bash', ["# it's\n" + nbm, sub6 + nbm, hd6 + nbm], MM88);
+  const ps1 = "powershell -c 'git push origin ''a;b'' --force x'";
+  const ps2 = "iex 'git push origin ''a;b'' --force x'";
+  const ps3 = "iex 'git push origin ''a;b'' main x'";
+  const hs6 = "$x = @'\nit's\n'@\n";
+  asks88(PS88, ["# it's\n" + ps1, "# it's\r\n" + ps1, "# it's\nInvoke-Expression 'git push origin ''a;b'' --force x'", "# it's\n" + ps2,
+    "# it's\npwsh -Command 'git push origin ''a;b'' --force x'", hs6 + ps2, '$x = "$(echo "\'")"; ' + ps2, "iex ‘git push origin ''a;b'' --force x\n’"], FP88);
+  asks88(PS88, ["# it's\n" + ps3, hs6 + ps3, '$x = "$(echo "\'")"; ' + ps3, "iex ‘git push origin ''a;b'' main x\n’"], MM88);
+  for (const tool of ['Bash', PS88]) {
+    table('allow', ['git commit -m "msg" && git push origin feature; tail -f log', 'git push origin feature; tail -f log'], tool);
+    // a token on its own line after a non-plain push line is a separate command: part of the push exception
+    table('allow', ['git push origin $x\n--force'], tool);
+  }
+  // Round 7: push's own arguments start on a later line than the git word (a quoted LF in a git option value), with a shifter on the push line.
+  const tl7 = "\"$(echo \"'\")';\"";
+  for (const tool of ['Bash', PS88]) {
+    for (const nl of ['\n', '\r\n']) {
+      asks88(tool, [`git -C 'a${nl}b' push origin ${tl7} --force y`, `git -c 'x=a${nl}b' push origin ${tl7} --force y`], FP88);
+      asks88(tool, [`git -C 'a${nl}b' push origin ${tl7} main`, `git -c 'x=a${nl}b' push origin ${tl7} main`], MM88);
+    }
+  }
+  const bt7 = "\"`echo \"'\"`';\"";
+  asks88('Bash', [`git -C "a
+b" push origin ${tl7} --force y`, `git -C 'a
+b' push origin ${bt7} --force y`], FP88);
+  asks88('Bash', [`git -c "x=a
+b" push origin ${tl7} main`, `git -c 'x=a
+b' push origin ${bt7} main`], MM88);
+  // everyday lines stay without a decision
+  for (const tool of ['Bash', PS88]) {
+    table('allow', ['git checkout main; tail -f log', 'git clean -n; ls -F', 'git push origin feature; tail -f log', 'git reset HEAD~1; tail -f log', 'git restore --staged src; rm -f x',
+      'git switch feature; grep -f pats x'], tool);
+  }
+  // known limit (no decision today and on BASE): Start-Process hands git its arguments as one string value. (PowerShell here-strings: `@"` ... `"@ --force` as push's own argument still asks.)
+  knownLimit88(PS88, ["Start-Process git -ArgumentList 'push origin x --force'", "Start-Process git -ArgumentList 'push','origin','main'"]);
+  // AC9: linear on hostile input
+  for (const tool of ['Bash', PS88]) {
+    timedRun('88 push x; repeated + tail -f y', rep88('git push x; ') + 'tail -f y', 'allow', tool);
+    timedRun('88 reset -"q" repeated + --"hard"', rep88('git reset -"q" ') + '--"hard"', 'ask', tool, 'reset');
+    timedRun('88 stash p"op" repeated', rep88('git stash p"op" '), 'allow', tool);
+  }
+  timedRun('88 clean x \\; repeated + -f', rep88('git clean x \\; ') + '-f', 'ask', 'Bash', UT88);
+  timedRun('88 clean x <# n #> repeated + -f', rep88('git clean x <# n #> ') + '-f', 'ask', PS88, UT88);
+}
