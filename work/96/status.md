@@ -6,3 +6,5 @@ log:
 - 2026-12-07 reviewer round 1 dispatched
 - 2026-12-07 reviewer round 1 changes-requested (3 important)
 - 2026-12-07 dev round 2 dispatched
+- 2026-12-07 dev round 2 done
+- 2026-12-07 reviewer round 2 dispatched
