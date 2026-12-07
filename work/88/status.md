@@ -39,3 +39,5 @@ log:
 - 2026-12-07 dev round 6 dispatched: stricter prefix rule (no quote, #, heredoc or here-string before git)
 - 2026-12-07 dev round 6 done (1893 pass; fuzz 0 other, 0 nested-shell losses)
 - 2026-12-07 reviewer round 6 dispatched
+- 2026-12-07 reviewer round 6 changes-requested (1 critical: trust test checks git's line, not the argument position's line), 106K
+- 2026-12-07 dev round 7 dispatched (reviewer's verified one-line fix)
