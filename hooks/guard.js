@@ -614,7 +614,8 @@ function gitScan(text, ps) {
   const ctx = {
     ps,
     // End of a git subcommand's own arguments, seen from position p (shared by push, checkout, clean, restore, switch, reset). A whitelist:
-    // the shared end is used only when every char from the git word to the line end is plain (plainTable); otherwise the arguments read to the
+    // the shared end is used only when every char from the text start to the line end of position p (the argument position, which can be on a later
+    // line than the git word when a git option value is a quoted string holding an LF) is plain (plainTable); otherwise the arguments read to the
     // line end (LF) or the quote-aware end, whichever is later.
     argEnd: (p) => {
       if (!plain) {
@@ -627,8 +628,8 @@ function gitScan(text, ps) {
       // the git word can hide a quote char from the readings (a comment, a heredoc or a here-string). Then the readings can be trusted.
       firstShifter ??= text.search(/#|<<|@['"]/);
       if (
-        plain.nextBad[0] >= plain.nextLf[gitFrom] &&
-        (firstShifter < 0 || firstShifter >= gitFrom) &&
+        plain.nextBad[0] >= plain.nextLf[p] &&
+        (firstShifter < 0 || firstShifter >= p) &&
         !idx.hiddenPlain[gitFrom] &&
         !idx.hiddenShell[gitFrom]
       )

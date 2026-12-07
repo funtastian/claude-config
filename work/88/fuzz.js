@@ -219,4 +219,30 @@ for (const [tool, ps] of [['Bash', false], ['PowerShell', true]]) {
   for (const c of bad.slice(0, 20)) console.log(`  NESTED LOSS: ${JSON.stringify(c)}`);
   if (bad.length) fail = true;
 }
+
+// Round 7: push's own arguments start on a later line than the git word (a quoted LF in a git option value), with a non-plain char on the push line.
+{
+  const TOK = ['--force', '-f', 'main', 'master', '--force-with-lease'];
+  const SHIFT = ["\"$(echo \"'\")\"';\"", "\"`echo \"'\"`\"';\"", '"a\\"b;"', '\u2018a;b\u2019', 'x\\ ;y'];
+  const bad = [];
+  let total = 0;
+  for (const [tool, ps] of [['Bash', false], ['PowerShell', true]]) {
+    const r = mulberry32(seed + 99 + (ps ? 1000003 : 0));
+    const pick = (a) => a[Math.floor(r() * a.length)];
+    for (let i = 0; i < Math.max(1000, Math.floor(count / 5)); i++) {
+      const q = pick(["'", '"']);
+      const nl = r() < 0.3 ? '\r\n' : '\n';
+      const opt = pick(['-C ' + q + 'a' + nl + 'b' + q, '-c ' + q + 'x=a' + nl + 'b' + q, '--git-dir=' + q + 'a' + nl + 'b' + q]);
+      const sh = pick(SHIFT);
+      const cmd = 'git ' + opt + ' push origin ' + sh + ' ' + pick(TOK) + (r() < 0.5 ? ' y' : '');
+      total++;
+      const b = jb(cmd, ps);
+      const h = jh(cmd, ps);
+      if ((b ? b[0] : 'allow') === 'ask' && !(h && h[0] !== 'allow')) bad.push(cmd);
+    }
+  }
+  console.log('quoted-LF-before-push part: ' + total + ' cases; ask->no decision: ' + bad.length);
+  for (const c of bad.slice(0, 20)) console.log('  LF LOSS: ' + JSON.stringify(c));
+  if (bad.length) fail = true;
+}
 process.exit(fail ? 1 : 0);

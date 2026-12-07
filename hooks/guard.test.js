@@ -1237,6 +1237,21 @@ scanTimed('#81 while-read pipes repeated, ending in a root carry', 'ls build | w
     // a token on its own line after a non-plain push line is a separate command: part of the push exception
     table('allow', ['git push origin $x\n--force'], tool);
   }
+  // Round 7: push's own arguments start on a later line than the git word (a quoted LF in a git option value), with a shifter on the push line.
+  const tl7 = "\"$(echo \"'\")';\"";
+  for (const tool of ['Bash', PS88]) {
+    for (const nl of ['\n', '\r\n']) {
+      asks88(tool, [`git -C 'a${nl}b' push origin ${tl7} --force y`, `git -c 'x=a${nl}b' push origin ${tl7} --force y`], FP88);
+      asks88(tool, [`git -C 'a${nl}b' push origin ${tl7} main`, `git -c 'x=a${nl}b' push origin ${tl7} main`], MM88);
+    }
+  }
+  const bt7 = "\"`echo \"'\"`';\"";
+  asks88('Bash', [`git -C "a
+b" push origin ${tl7} --force y`, `git -C 'a
+b' push origin ${bt7} --force y`], FP88);
+  asks88('Bash', [`git -c "x=a
+b" push origin ${tl7} main`, `git -c 'x=a
+b' push origin ${bt7} main`], MM88);
   // everyday lines stay without a decision
   for (const tool of ['Bash', PS88]) {
     table('allow', ['git checkout main; tail -f log', 'git clean -n; ls -F', 'git push origin feature; tail -f log', 'git reset HEAD~1; tail -f log', 'git restore --staged src; rm -f x',

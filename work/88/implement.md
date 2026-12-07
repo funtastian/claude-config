@@ -76,3 +76,9 @@ The git scan in hooks/guard.js now (1) extends the shared argument end (`buildAr
 - `wordScan` (unparseable words in quoted mentions) keeps raw rules only.
 - work/86/fuzz.js continuation literal bug stays in #86's script.
 - Raw-mode `argWord` reads PS `<#` as a redirection plus a `#` word; only read mode steps over block comments.
+
+## Review round 7
+- [Critical] argEnd trust test checked the git word's line, not push's argument position → fixed. The condition now uses `plain.nextBad[0] >= plain.nextLf[p]` and `firstShifter >= p`. The doc comment is updated to match (also fixes the Minor).
+- Tests: guard.test.js "Round 7" rows ask for `-C` and `-c` with a quoted LF (LF and CRLF), force and main, both tools; Bash also with a double-quoted option value and with backticks.
+- Fuzz part added to work/88/fuzz.js: a quoted LF in a git option value (`-C`, `-c`, `--git-dir=`) before push, with a non-plain char on the push line. 40000 cases per seed, 0 losses.
+- Verification: `node --test hooks/` → 1914 tests, 1913 pass, 0 fail, 1 skipped. Fuzz seeds 1-3 → exit 0, push exception counts unchanged (Bash 207/208/211, PowerShell 236/265/251), 0 other losses, 0 nested-shell losses. timing.js → all shapes under 700 ms.
