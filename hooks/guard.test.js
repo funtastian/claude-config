@@ -1076,3 +1076,13 @@ scanTimed('#81 PowerShell stages repeated, ending in the transform form', (GCI +
 scanTimed('#81 many xargs value options', 'find . -name x | xargs ' + '-n 1 '.repeat(KB500 / 5) + 'dirname rm | xargs rm -rf', 'deny');
 scanTimed('#81 xargs -I with 500 KB of blanks', 'find . -name x | xargs -I' + ' '.repeat(KB500) + '{} dirname rm | xargs rm -rf', 'deny');
 scanTimed('#81 many xargs flags before rm', 'find . -name x | xargs ' + '-0 '.repeat(KB500 / 3) + 'rm -rf | xargs rm -rf', 'allow');
+// tester: everyday allows next to the command-word model, and 500 KB pairs
+table('allow', ['rm -rf build', 'rm -rf build dist node_modules', 'rm -rf ./build/*', 'sudo rm -rf dist']);
+table('allow', ['for f in build/*; do rm -rf "$f"; done', 'for f in *.tmp; do rm -f "$f"; done', 'for f in ./out/*.o; do rm "$f"; done']);
+table('allow', ['ls build | while read f; do rm -rf "build/$f"; done', 'find build -name "*.o" | while read f; do rm -f "$f"; done',
+  'cat list.txt | xargs rm -rf', 'ls *.tmp | xargs rm -f']);
+table('deny', [`wsl bash -c 'for f in /*; do rm -rf "$f"; done'`]); // AC6: the Bash-tool row stays deny
+scanTimed('#81 for loops repeated', 'for f in build/*; do rm -rf "$f"; done; '.repeat(KB500 / 38), 'allow');
+scanTimed('#81 for loops repeated, ending in a root loop', 'for f in build/*; do rm -rf "$f"; done; '.repeat(KB500 / 38) + 'for f in /*; do rm -rf "$f"; done', 'deny');
+scanTimed('#81 while-read pipes repeated', 'ls build | while read f; do rm -f "build/$f"; done; '.repeat(KB500 / 50), 'allow');
+scanTimed('#81 while-read pipes repeated, ending in a root carry', 'ls build | while read f; do rm -f "build/$f"; done; '.repeat(KB500 / 50) + 'echo / | while read x; do rm -rf "$x"; done', 'deny');
