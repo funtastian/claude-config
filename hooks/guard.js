@@ -821,12 +821,15 @@ function xargsValueWord(text, i) {
   let j = i;
   if (text[j] === '=') j++;
   else while (j < n && (text[j] === ' ' || text[j] === '\t')) j++;
+  let has = false, q = null;
   for (; j < n; j++) {
     const c = text[j];
-    if (c === ' ' || c === '\t' || c === ';' || c === '|' || c === '&' || c === '\n' || c === '\r') return false;
-    if (!isBreakChar(c)) return true;
+    if (q) { if (c === q) q = null; else if (!isBreakChar(c)) has = true; continue; }
+    if (c === '"' || c === "'") { q = c; continue; }
+    if (c === ' ' || c === '\t' || c === ';' || c === '|' || c === '&' || c === '\n' || c === '\r') break;
+    if (!isBreakChar(c)) has = true;
   }
-  return false;
+  return has ? j : -1; // the end of the value token, or -1 when it holds no word
 }
 
 function deleteDeny(text, ps) {
@@ -870,7 +873,7 @@ function deleteDeny(text, ps) {
   let optValue = false; // the previous word was a git option that takes a separate value
   let cmdPos = true; // no word yet in this segment, apart from prefix words (PREFIX_WORDS, git global options)
   let xargsWin = false; // the command word was xargs: its options and prefix words come before the command it runs
-  let xargsSkip = false; // the previous word was an xargs option that takes the next word as its value
+  let xargsSkip = 0; // end index of the value token of the last xargs value option; words ending before it are skipped
   for (let i = 0; i <= n; i++) {
     if (i < n && !isBreakChar(text[i])) { if (ws < 0) ws = i; continue; }
     if (ws >= 0) {
@@ -906,9 +909,9 @@ function deleteDeny(text, ps) {
         let cmdWord = false;
         if (wasCmd && !cmdPos) { cmdWord = true; if (w === 'xargs') { xargsWin = true; cmdWord = false; } }
         else if (xargsWin) {
-          if (xargsSkip) xargsSkip = false;
+          if (xargsSkip > 0 && i <= xargsSkip) { /* inside the value token of an xargs option */ }
           else if (w[0] === '-') {
-            if ((XARGS_OPT_VALUE.has(w) || (XARGS_OPT_EQ.has(w) && text[i] === '=')) && xargsValueWord(text, i)) xargsSkip = true;
+            if ((XARGS_OPT_VALUE.has(w) || (XARGS_OPT_EQ.has(w) && text[i] === '=')) && (xargsSkip = xargsValueWord(text, i)) < 0) xargsSkip = 0;
           } else if (!(PREFIX_WORDS.has(w.toLowerCase()) || w === 'xargs')) { cmdWord = true; xargsWin = false; }
         }
         if (cmdWord && deleteKind(wj)) stage.del = true;
@@ -997,7 +1000,7 @@ function deleteDeny(text, ps) {
         pipeTarget = false; stage = newStage(); pendingDot = false;
       }
       if (runs.find && runs.find.bare) runs.find = null;
-      cmdPos = true; gitOpts = false; optValue = false; valueEnd = -1; xargsWin = false; xargsSkip = false;
+      cmdPos = true; gitOpts = false; optValue = false; valueEnd = -1; xargsWin = false; xargsSkip = 0;
       if (runs.rm && runs.rm.bare) runs.rm = null;
       if (runs.ri && runs.ri.bare) runs.ri = null;
       if (runs.cdel && runs.cdel.bare) runs.cdel = null;

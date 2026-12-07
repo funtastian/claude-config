@@ -22,3 +22,9 @@ In the delete scan, `stage.del` is now set only when the stage's command word (t
 - AC4/AC5/AC6 are not covered by the command-word model; they stay known-limit rows.
 - An `xargs rm -rf` run never closes at `;` (not bare), so repeated `a | xargs rm -rf; b . | ...` over-denies. Same cause as AC4. hooks/guard.js deleteDeny.
 - A middle `find` stage still counts as a delete stage; `sudo -u root rm` and `/usr/bin/xargs` fail closed (see design).
+
+## Review round 2
+- Important (missing known-limit row and comment above timing rows) -> fixed: added the over-deny row labelled known limit and a comment explaining why the rows use the -f form.
+- Minor 1 (xargsValueWord, value token that splits into two words) -> fixed: the function now returns the end of the value token and every word up to it is skipped; two new deny rows. -I {} and friends unchanged.
+- Minor 2 (PowerShell timing row form) -> left as is, per SM.
+- Verification: node --test hooks/ -> 1306 tests, 1305 pass, 0 fail, 1 skipped

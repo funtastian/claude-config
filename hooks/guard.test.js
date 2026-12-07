@@ -1067,7 +1067,11 @@ table('allow', [`wsl bash -c 'for f in /*; do rm -rf "$f"; done'`, `wsl bash -c 
 table('deny', [`bash -c 'for f in /*; do rm -rf "$f"; done; ls /'`, `bash -c 'for f in build/*; do rm -rf "$f"; done; rm -rf /'`,
   `bash -c 'rm -rf build; rm -rf ~'`, `echo / | bash -c 'while read x; do rm -rf "$x"; done'`,
   `find / -print | bash -c 'while read f; do rm -rf "$f"; done'`]);
-// AC9: timing
+// AC9: timing. The rows use `rm -f` because an `xargs rm` run is not bare and never closes at `;` (run-closing logic, out of scope).
+// The deny row after the next one also denies on BASE through that open run; the sudo and PowerShell rows cover the new check on 500 KB.
+table('deny', ['find . -name x | xargs rm -rf; find . -name x | xargs rm -rf']); // known limit (over-deny): see #81 - an xargs rm run is not bare and never closes at ;
+// value token that splits into two words: the real command word is dirname
+table('deny', ['find . -name x | xargs -E a=rm dirname | xargs rm -rf', "find . -name x | xargs -I '{} rm' dirname '{} rm' | xargs rm -rf"]);
 scanTimed('#81 xargs rm stages repeated', 'find . -name x | xargs rm -f; '.repeat(KB500 / 30), 'allow');
 scanTimed('#81 xargs rm stages repeated, ending in a dirname rm', 'find . -name x | xargs rm -f; '.repeat(KB500 / 30) + 'find . -name x | xargs dirname rm | xargs rm -rf', 'deny');
 scanTimed('#81 many sudo words before a transform', 'find . -name x | ' + 'sudo '.repeat(KB500 / 5) + 'dirname rm | xargs rm -rf', 'deny');
