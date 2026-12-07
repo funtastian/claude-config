@@ -1,49 +1,55 @@
 # Review #81
-VERDICT: changes-requested
+VERDICT: approve
+
+Round 2. This round checks fix commit 6b8076f against the round 1 findings, then repeats the full checks against BASE c6a2e6c.
 
 ## Checks
-- `node --test hooks/` → 1303 tests, 1302 pass, 0 fail, 1 skipped
-- `node --test roles/ hooks/` → 1418 tests, 1417 pass, 0 fail, 1 skipped
-- `node --check hooks/guard.js` → ok. There is no lint or build step (no package.json or eslint config).
-- HEAD `hooks/guard.test.js` run against the BASE guard (`GUARD_SCRIPT=<scratch>/base/guard.js`) → 1282 tests, 15 fail. All 15 are new #81 rows: the 2 AC1 rows, 6 AC2 rows, 3 `xargs -I` rows and 4 #81 timing deny rows. No pre-#81 row depends on the change (AC8).
-- Differential fuzz, BASE vs HEAD, in-process (`decide(maskMentions(cmd))`). Seeds 7 (200k cases) and 99 (300k cases), Bash and PowerShell, random words plus #81-shaped pipeline templates → **0 loosenings** (no deny→allow, no deny→ask, no ask→allow). Every allow→deny sample I checked has a middle stage whose command word is not a delete command (`dirname`, `grep -v`, `sort`, `Where-Object`, `Select-Object -OutVariable del`, `/usr/bin/xargs`). These are the intended or accepted fail-closed denies.
-- From the code: the only change is where `stage.del` is set. The new set condition (`cmdWord && deleteKind(wj)`) is a subset of the old one (any word with `deleteKind(wj)`). `stage.del` is read in only two places (guard.js:922, :931), and both only ever add a target when it is false. So HEAD can only deny more than BASE, never less. This matches the fuzz.
-- Everyday commands, still allow on HEAD: `rm -rf build`, `rm -rf node_modules dist .cache`, `for f in build/*; do rm -rf "$f"; done`, `for d in build dist; do …`, `ls build | while read f; do rm -rf "build/$f"; done`, `cat files.txt | while read -r f; …`, `find . -name '*.pyc' | xargs rm -f`, `find . -name x -print0 | xargs -0 -n 50 rm -rf`, `xargs -I {} rm -rf {}`, `xargs -P 4 -n 1`, `git clean -n | cut -c14- | xargs rm -rf`, PowerShell `Get-ChildItem … | Remove-Item`, and `… | ForEach-Object { Remove-Item $_.FullName -Force }` (on one line and across lines).
-- 500 KB timing, in-process, HEAD: every adversarial input runs in 42–173 ms (BASE: 57–108 ms). Inputs: `-I ` repeated, a `{` run after `-I`, `-I {}    ` repeated, `--replace= ` repeated, `sudo xargs ` repeated, transform stages repeated, PowerShell `-OutVariable del` stages repeated. All are well under 2 s. The suite's `scanTimed` rows pass.
+- `node --test hooks/` → 1306 tests: 1305 pass, 0 fail, 1 skipped.
+- `node --check hooks/guard.js` → ok. The project has no lint or build step.
+- I ran the HEAD `hooks/guard.test.js` against the BASE guard (`GUARD_SCRIPT=<scratch>/base/guard.js`) → 1285 tests, 17 fail.
+  - 15 of those are the round 1 #81 rows.
+  - The other 2 are the new value-token rows (`xargs -E a=rm dirname`, `xargs -I '{} rm' dirname '{} rm'`), so both really test the fix.
+  - The new known-limit row passes on BASE, as it should: it records an over-deny that BASE already has.
+- Differential fuzz, BASE vs HEAD, in-process (`decide(maskMentions(cmd))`). I first replaced the round 1 LCG with mulberry32: the LCG lost precision in doubles and repeated cases.
+  - General generator: seed 7 (200k cases) and seed 99 (300k cases).
+  - New xargs-focused generator: seeds 3 and 41, 300k cases each, about 298k unique per seed. It combines xargs options with spaced, tab, attached and `=` values; quoted, multi-word, unclosed and `|`/`;`-holding values; and prefix words.
+  - Result: **0 loosenings** in every run (no deny→allow, no deny→ask, no ask→allow).
+  - Every tightening I sampled is a middle stage whose real command word is not a delete command (`grep rm`, `cp`, `dirname rm`, `basename`), so it fails closed.
+- Everyday `xargs` commands, after a `find . -name '*.pyc'` first stage, give the same result on BASE, round 1 and HEAD.
+  - Allow: `xargs -I {} rm -rf {}`, `-I{}`, `-I '{}'`, `-I "{}"`, `-0 -I {}`, `--replace={}`, `--replace`, `-I %`, `-I {} mv|cp`, `-n 1`, `-L 1`, `-P 4 -n 1`, `-E END`, `-a list.txt`, `-s 4096`, `-I {} sh -c 'rm -rf {}'`, `-I{} -n1`, `--max-args=1`, `-t -I {}`, `-I '{}' -P 4`, `ls build | xargs -I {} rm -rf build/{}`, `cat list.txt | xargs -I {} rm -rf {}`, `git ls-files -d | xargs -I {} git rm {}`.
+  - Deny on all three (pre-existing): `xargs -d '\n' -I {} rm -rf {}`.
+- Round 2 change, checked on its own (round 1 guard e898c78 vs HEAD):
+  - `xargs -E a=rm dirname`, `xargs -I '{} rm' dirname`, `xargs -I "{} rm" dirname`: allow → deny (the intended fix).
+  - `find . -name x | xargs -E 'a b' rm | xargs rm -rf`: deny → allow. HEAD is correct here. The value is `'a b'`, so the real command word is `rm`. Round 1 wrongly took `b` as the command word. BASE also allows it, so this is not a loosening against BASE.
+- 500 KB timing, in-process, HEAD vs BASE. Every input runs in 39–347 ms (BASE 33–299 ms), well under 2 s.
+  - Inputs from round 1: `-I ` repeated, a `{` run, `-I {}    ` repeated, `--replace= ` repeated, `sudo xargs ` repeated.
+  - New quote-scan inputs aimed at `xargsValueWord`: alternating `"'` value tokens across pipe stages, `;` segments, newlines, `-I"'` and `--eof="'`; one unclosed quote before 500 KB of words; `-I '{} a' ` repeated (347 ms, the slowest; BASE 299 ms); `-n "a b" ` repeated; and the PowerShell variant.
+  - The suite's `scanTimed` rows pass.
 
 ## Spec
-- AC1: both issue forms deny, and the known-limit label is removed → met (guard.js:845-856; guard.test.js:854-856; both rows fail on BASE).
-- AC2: the 4 Bash and 2 PowerShell rows deny → met (guard.test.js #81 block; all 6 fail on BASE).
-- AC3: the delete command word, with or without `xargs`/`sudo` prefixes, stays allowed → met (allow rows in the #81 block, plus extra rows for middle-stage `xargs rm`, `-0`, `-r`, `-n 1` and `--max-args=1`).
-- AC4: the three quoted-rm-run rows deny, labelled `known limit (over-deny): see #81` → met.
-- AC5: the `echo "for /" | bash -c 'while …'` row denies and is labelled as an over-deny → met.
-- AC6: the two PowerShell-tool `wsl bash -c` for-loop rows allow, labelled `known limit (gap)`. The Bash-tool row stays deny → met.
-- AC7: the five real-wipe rows deny → met.
-- AC8: every pre-existing row keeps its decision. The only rows that changed are the two AC1 rows → met. The test-file diff touches only guard.test.js:854-856 in the old part. The full suite passes.
-- AC9: partial (see Findings).
-  - Met: `'sudo '` repeated before `dirname rm` (deny), the PowerShell repeated pair, and the xargs window pairs.
-  - Missing: the required allow row `find . -name x | xargs rm -rf; ` repeated was replaced by `xargs rm -f`.
-  - The Bash deny row passes for an unrelated reason: "xargs rm stages repeated, ending in a dirname rm" also denies on BASE, because the open `xargs rm` run takes the final `find .` as a target. So the #81 fix is not what makes it deny.
-  - The PowerShell deny row ends in `Select-Object -OutVariable del` instead of the exact AC1 form. It still fails on BASE, so it does exercise the fix.
-- Scope: nothing was added that the plan did not ask for. The extra tester rows are everyday allows and timing pairs.
+- Round 1 Important finding (missing known-limit row and comment) → met.
+  - guard.test.js:1015 adds `find . -name x | xargs rm -rf; find . -name x | xargs rm -rf` as a deny row labelled `known limit (over-deny): see #81`.
+  - The comment at :1013-1014 explains why the timing rows use `rm -f`.
+- Round 1 Minor finding (a value token that splits into two words) → met.
+  - `xargsValueWord` (guard.js:762-775) now returns the end of the value token, and deleteDeny skips every word that ends inside it (:854).
+  - Quoted values are handled. `-I {}`, `-I{}` and `-I '{}'` still return -1, so the command word after them is kept.
+  - Two new deny rows (:1017) fail on BASE.
+- AC1–AC8: unchanged since round 1 and still met. The full suite passes, and the HEAD-tests-on-BASE run shows only #81 rows fail.
+- AC9: met. The deviation (`rm -f` instead of `rm -rf`) is now recorded in the test file as a known-limit row. The 500 KB scan stays linear (timings above).
+- Scope: round 2 adds nothing beyond the two round 1 findings.
 
 ## Findings
-- [Important] hooks/guard.test.js:1014-1015 (#81 AC9 timing rows). The AC9 row `find . -name x | xargs rm -rf; ` repeated (allow) is missing. It cannot be met in scope: I confirmed `find . -name x | xargs rm -rf; find . -name x | xargs rm -rf` denies on BASE and on HEAD. An `xargs rm` run is not bare, so it never closes at `;`. That is run-closing logic, which the plan marks out of scope. So the deviation is acceptable, but only as a labelled known-limit row, and the test file has no such row. The over-deny is recorded only in implement.md and test.md. The substitute deny row (:1015) also passes on BASE through this same over-deny, which a reader would not guess. → Fix:
-  - Add `table('deny', ['find . -name x | xargs rm -rf; find . -name x | xargs rm -rf']); // known limit (over-deny): see #81 — an xargs rm run is not bare and never closes at ;`.
-  - Add a one-line comment above :1014-1015. It should say why the rows use `rm -f`, and that the deny ending also denies on BASE through the open run. The new check's 500 KB deny path is covered by the `sudo` and PowerShell rows.
-
-  (confidence 85)
+- none
 
 ## Minor
-- hooks/guard.js:761-772, :853 (`xargsValueWord`). A value token that splits into two words still lets the second word count as the command word. Example: `find . -name x | xargs -E a=rm dirname | xargs rm -rf` and `xargs -I '{} rm' dirname '{} rm' | …` are allowed. In both, the real command is `dirname`. BASE allows both too, and the spellings are contrived. To close it, skip every word up to the end of the value token, not just one word.
-- hooks/guard.test.js:1018 The PowerShell timing deny row ends in `Select-Object -OutVariable del` rather than the AC1 form (`-ExpandProperty Directory -OutVariable del`). It still exercises the fix (it fails on BASE).
+- hooks/guard.test.js:1014 The comment says "The deny row after the next one also denies on BASE through that open run". The value-token table was inserted at :1017, so that row is now the one "after the next one", and it does not deny on BASE. The comment means the `scanTimed` row "#81 xargs rm stages repeated, ending in a dirname rm" (:1019). Name that row in the comment, or move the value-token table above the AC9 comment.
+- hooks/guard.js:757,761 The comments still describe `xargsValueWord` as answering "does its value produce a word?". It now returns the end index of the value token, or -1. Only the inline return comment at :774 says so.
 
 ## Knowledge candidates
-- xargs window: after a command word `xargs`, its options, their values and prefix words come before the real command word. Only that real command word can make the stage a delete stage (seen: hooks/guard.js:845-856).
-- Value-word rule: an xargs value option skips the next word only when its value token holds a non-break character. So `-I {}`, `-I{}` and `-I '{}'` skip nothing (seen: hooks/guard.js `xargsValueWord`, design.md).
-- Monotone-change check: a delete-scan change that only narrows when `stage.del` is set can only deny more. This can be confirmed by running a differential fuzz of BASE against HEAD (seen: this review).
+- xargs value token: the value of an xargs value option is a whole shell token, quotes included. Every word that ends inside it is skipped when looking for the command word (seen: hooks/guard.js `xargsValueWord`, deleteDeny :854).
+- Differential fuzz needs a sound PRNG: the `(seed * 1103515245 + 12345) & 0x7fffffff` LCG loses precision in JS doubles and repeats cases. Use mulberry32 or `Math.imul` (seen: this review, round 1 fuzz harness).
 
 ## Out of scope
-- An `xargs rm` (or any non-bare) rm run never closes at `;`, so a later `.` becomes its target. For example, `find . -name x | xargs rm -rf; echo .` denies. This is pre-existing (BASE), in hooks/guard.js deleteDeny run closing (:943).
-- A middle stage whose command word is `find` still counts as a delete stage: `find . -name x | xargs -I{} find {} -maxdepth 0 -printf '%h ' | xargs rm -rf` is allowed. This is pre-existing and listed in the plan and design.
-- `find . -name x | xargs -d '\n' rm -rf` denies on BASE and on HEAD (an everyday form that over-denies). This is pre-existing and not caused by #81.
+- An `xargs rm` (or any non-bare) rm run never closes at `;`, so a later `.` becomes its target. This is pre-existing (BASE), in hooks/guard.js deleteDeny run closing. It is now recorded as a known-limit row at guard.test.js:1015.
+- `find . -name '*.pyc' | xargs -d '\n' -I {} rm -rf {}` denies on BASE and HEAD. This everyday form over-denies, and it was there before #81.
+- A middle stage whose command word is `find` still counts as a delete stage. This is pre-existing and listed in the plan and design.
