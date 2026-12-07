@@ -21,3 +21,6 @@ log:
 - 2026-12-07 dev round 2 dispatched
 - 2026-12-07 dev round 2 done (1773 pass; fuzz seeds 1-3: 0 other losses, 0 deny changes)
 - 2026-12-07 reviewer round 2 dispatched
+- 2026-12-07 reviewer round 2 changes-requested (1 critical: substitutions inside quotes and other nesting forms end push early), 73K
+- 2026-12-07 SM: round 3 under blanket approval (precedent #19); fail-closed fallback design chosen
+- 2026-12-07 dev round 3 dispatched
