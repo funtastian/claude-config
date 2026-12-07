@@ -10,3 +10,6 @@ node --test roles/ → 115 passed, 0 failed
 none (no new test: prompt text only, existing structure.test.js passes)
 ## Out of scope
 - none
+## Review round 2
+- Important coverage.md:9 `partial` contradicted `missing` → fixed: now "the test does not use its table row's input or expected output"
+- Important tester/agent.md:21 redundant table-row clause → fixed: original step 1 restored
