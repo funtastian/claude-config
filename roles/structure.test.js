@@ -412,3 +412,15 @@ test('lean steps of BA, Explorer, Architect, Dev, Tester and Reviewer', () => {
   assert.match(read('reviewer/ref/review.md'), /## Lean axis/);
   assert.match(read('reviewer/ref/review.md'), /already in the repo/i);
 });
+
+test('PO ready checklist names human-step, when to set it, and an example (#98)', () => {
+  const t = fs.readFileSync(path.join(root, 'po', 'ref', 'ready.md'), 'utf8');
+  assert.match(t, /`human-step`/);
+  assert.match(t, /step only the user can do/);
+  assert.match(t, /entering a secret|logging into an account|checking a device/);
+});
+
+test('SM skill says next skips human-step in unattended runs only (#98)', () => {
+  const sm = fs.readFileSync(path.join(root, 'sm', 'skills', 'sm', 'SKILL.md'), 'utf8');
+  assert.match(sm, /`human-step`[^)]*unattended only/);
+});

@@ -43,3 +43,14 @@ test('a second run creates nothing', () => {
   assert.deepStrictEqual(created, []);
   assert.match(out, /0 created/);
 });
+
+test('run creates human-step when only it is missing and lists it; a rerun does not', () => {
+  const without = names.filter((n) => n !== 'human-step');
+  const first = fakeGh(without);
+  const out = run(['o/r'], first.gh);
+  assert.deepStrictEqual(first.created, ['human-step']);
+  assert.match(out, /1 created: human-step/);
+  const second = fakeGh(names);
+  run(['o/r'], second.gh);
+  assert.deepStrictEqual(second.created, []);
+});
