@@ -26,3 +26,6 @@ log:
 - 2026-12-07 dev round 3 dispatched
 - 2026-12-07 dev round 3 done (1796 pass; fuzz 0 other losses, 0 deny changes; timing < 0.32 s)
 - 2026-12-07 reviewer round 3 dispatched
+- 2026-12-07 reviewer round 3 changes-requested (1 critical: non-separator stops such as >|, escaped space before #, PS --%, typographic quotes), 73K
+- 2026-12-07 SM: round 4, whitelist fail-closed design for the early argument end
+- 2026-12-07 dev round 4 dispatched
