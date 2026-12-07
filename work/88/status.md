@@ -19,3 +19,5 @@ log:
 - 2026-12-07 rebased onto main 245a4eb (#81 merged) before review
 - 2026-12-07 reviewer round 1 changes-requested (1 critical: push end at | or ; inside substitutions), 116K
 - 2026-12-07 dev round 2 dispatched
+- 2026-12-07 dev round 2 done (1773 pass; fuzz seeds 1-3: 0 other losses, 0 deny changes)
+- 2026-12-07 reviewer round 2 dispatched
