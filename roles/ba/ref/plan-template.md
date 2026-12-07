@@ -50,5 +50,5 @@ No criteria yet. Write `## Options`: each option with its trade-offs, then `Reco
 - One behavior per criterion, one table row per criterion; observable results only (what the user or caller sees), never internals.
 - Cover the main path, plus the error or empty case where the issue implies one. Every item under Scope maps to at least one criterion, every criterion to a Scope item.
 - **UI items only** (the item changes what a user sees): besides the state criteria, add the key flow end to end, keyboard operation and screen-reader basics (labels, announced state changes) as ordinary criteria. A mockup is optional: if one would settle a criterion, add a line under Assumptions suggesting it for `frontend-design`; do not draw it.
-- Number them AC1..ACn, at most 10; if more are needed the issue is too big, say so under Assumptions and suggest a split.
+- Number them AC1..ACn, at most 10; if more are needed, or the issue looks over about 500 changed lines (one fresh session), it is too big: say so under Assumptions and suggest a split.
 - If the issue itself already lists "Done when", turn it into criteria; do not invent extra scope.
