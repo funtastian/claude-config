@@ -4,3 +4,5 @@ log:
 - 2026-12-07 started
 - 2026-12-07 ba done, 7 criteria; checkpoint passed (blanket approval)
 - 2026-12-07 dev round 1 dispatched
+- 2026-12-07 dev round 1 done (118 pass)
+- 2026-12-07 tester dispatched
