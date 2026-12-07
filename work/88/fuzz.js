@@ -38,6 +38,10 @@ const OPTS = {
   stash: ['drop', 'clear', 'pop', 'list', 'push', '-u', 'apply'],
   push: ['--force', '-f', '--force-with-lease', 'origin', 'main', 'feature', '-u', '--delete', 'master'],
 };
+// real quoted arguments holding separators or an LF (round 5), plain, and non-plain words that make the line read to its end
+const RQUOTES = ['"a;b"', "'; '", "'| '", '"ci.skip; x"', '"a\nb"', "'a\nb'", '$x', '%', 'é'];
+// lines before the git line with an odd quote: a comment or a Bash heredoc body (round 5)
+const ODDPRE = ['# say "hi\n', "# it's\n", "echo a #'\n", "git commit -F- <<EOF\nDon't\nEOF\n"];
 const PATHS = ['a.js', 'src', 'b/c.txt', 'main', 'feature', 'x', 'HEAD~2', '.', 'origin/main', 'pats'];
 const REDIRS = ['>x', '>>x', '2>x', '2> x', '<x', '2>&1', '>&2', '&>x', '*>x', '2>/dev/null', '> log'];
 const SEPS = ['\n', '\r\n', ' ; ', ' && ', ' || ', ' | ', ' & ', ' # ', '\n\n', ';', ' |& '];
@@ -90,11 +94,12 @@ function gen(r, ps) {
     else if (p < 0.82) { const [t, d] = pick(ESEPS); parts.push({ t: ' ' + t, k: 'esep', d }); }
     else if (p < 0.85) parts.push({ t: ' ' + pick(CMTS), k: 'cmt' });
     else if (p < 0.89) { const [t, d] = pick(SUBSTS); parts.push({ t: ' ' + t, k: 'subst', d }); }
+    else if (p < 0.91) { const t = pick(RQUOTES); parts.push({ t: ' ' + t, k: 'rq' }); }
     else if (p < 0.94) { const [t, d] = pick(ODDS); parts.push({ t: ' ' + t, k: 'odd', d }); }
     else parts.push({ t: pick(SEPS), k: 'sep' });
   }
   if (r() < 0.5) { parts.push({ t: pick(SEPS), k: 'sep' }); parts.push({ t: ' ' + pick(FOLLOW), k: 'follow' }); }
-  const pre = r() < 0.15 ? pick(['git status', 'echo hi', 'cd x']) + pick(SEPS) : '';
+  const pre = r() < 0.15 ? pick(['git status', 'echo hi', 'cd x']) + pick(SEPS) : r() < 0.1 ? pick(ODDPRE) : '';
   const glob = r() < 0.15 ? ' -C x' : '';
   const cmtSub = r() < 0.05 ? ' ' + pick(CMTS) : '';
   const cmd = `${pre}git${glob}${cmtSub} ${spell(sub, r, true, ps).t}${parts.map((x) => x.t).join('')}`;

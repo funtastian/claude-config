@@ -1206,6 +1206,18 @@ scanTimed('#81 while-read pipes repeated, ending in a root carry', 'ls build | w
   asks88('Bash', ['git checkout main src >| out -f', 'git checkout main src\\ #y -f'], LC88);
   asks88('Bash', ['git reset HEAD~1 >| out --hard', 'git reset HEAD~1\\ #y --hard'], 'reset');
   asks88(PS88, ['git reset HEAD~1 --% x; --hard', 'git reset HEAD~1 ‘a;b’ --hard'], 'reset');
+  // Round 5: an odd quote on an earlier line (comment, heredoc body) must not shift the quote state; multi-line quoted arguments on non-plain lines.
+  asks88('Bash', ['# say "hi\ngit push origin "a;b" --force', '# say "hi\ngit push origin feature -o "ci.skip; x" --force', "echo a #'\ngit push origin x '; ' --force",
+    "git commit -F- <<EOF\nDon't\nEOF\ngit push origin x '| ' -f"], FP88);
+  asks88(PS88, ['# say "hi\ngit push origin "a;b" --force', '# say "hi\ngit push origin feature -o "ci.skip; x" --force', "echo a #'\ngit push origin x '; ' --force"], FP88);
+  asks88('Bash', ["# it's\ngit push origin 'a;b' main", "echo a #'\ngit push origin x '; ' main"], MM88);
+  asks88(PS88, ["# it's\ngit push origin 'a;b' main", "echo a #'\ngit push origin x '; ' main"], MM88);
+  asks88('Bash', ["echo a #'\ngit clean x '; ' -f"], UT88);
+  for (const tool of ['Bash', PS88]) {
+    asks88(tool, ['git clean $x "a\nb" -f', 'git clean é "a\nb" -f', "git clean src % 'a\nb' -f"], UT88);
+    asks88(tool, ['git checkout main $x "a\nb" -f'], LC88);
+    asks88(tool, ['git reset HEAD~1 $x "a\nb" --hard'], 'reset');
+  }
   // everyday lines stay without a decision
   for (const tool of ['Bash', PS88]) {
     table('allow', ['git checkout main; tail -f log', 'git clean -n; ls -F', 'git push origin feature; tail -f log', 'git reset HEAD~1; tail -f log', 'git restore --staged src; rm -f x',

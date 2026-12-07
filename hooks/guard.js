@@ -132,9 +132,10 @@ function buildArgIndex(text, ps) {
     run[p + 1] = c === esc ? run[p] + 1 : 0;
   }
   const plain = termTable(text, ps, hidden, run);
-  const shell = termTable(text, ps, shellHidden(text, ps), run);
+  const shellH = shellHidden(text, ps);
+  const shell = termTable(text, ps, shellH, run);
   for (let p = 0; p <= n; p++) if (shell[p] > plain[p]) plain[p] = shell[p];
-  return { nextTerm: plain };
+  return { nextTerm: plain, hiddenPlain: hidden, hiddenShell: shellH };
 }
 // nearest `#>` start at or after each position, or -1 (one right-to-left pass).
 function nextCloseTable(text) {
@@ -613,13 +614,16 @@ function gitScan(text, ps) {
     ps,
     // End of a git subcommand's own arguments, seen from position p (shared by push, checkout, clean, restore, switch, reset). A whitelist:
     // the shared end is used only when every char from the git word to the line end is plain (plainTable); otherwise the arguments read to the
-    // line end (LF), as BASE did for push. Fails closed by construction: it can only widen an end.
+    // line end (LF) or the quote-aware end, whichever is later.
     argEnd: (p) => {
       if (!plain) {
         budget -= n;
         plain = plainTable(text, ps);
       }
-      return plain.nextBad[gitFrom] >= plain.nextLf[gitFrom] ? (argIdx ??= buildArgIndex(text, ps)).nextTerm[p] : Math.max(p, plain.nextLf[p]);
+      const idx = (argIdx ??= buildArgIndex(text, ps));
+      // Shared end only when the git word is outside every quote in both readings and the line is plain; else the later of the two ends.
+      if (plain.nextBad[gitFrom] >= plain.nextLf[gitFrom] && !idx.hiddenPlain[gitFrom] && !idx.hiddenShell[gitFrom]) return idx.nextTerm[p];
+      return Math.max(idx.nextTerm[p], plain.nextLf[p]);
     },
     pushEnd: (p) => ctx.argEnd(p),
     // Is there a token (from nextTokenTable) from position p up to position stop?

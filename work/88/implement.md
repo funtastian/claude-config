@@ -49,6 +49,14 @@ The git scan in hooks/guard.js now (1) extends the shared argument end (`buildAr
 - PowerShell here-string: `git push origin @"
 "@ --force` still asks, so it is not a limit; I could not build a no-decision here-string case. The Start-Process limit rows are in as known limits.
 
+## Review round 5 (SM decision: apply the reviewer fixes as proposed)
+- Critical 1 (odd quote on an earlier line shifts quote state) -> fixed: the shared early end is used only when the git word is outside every quote in both the plain and the shell reading; otherwise line-end fallback. Ask rows added for the comment and heredoc examples, force and main, both tools.
+- Critical 2 (multi-line quote on a non-plain line) -> fixed: the fallback takes the later of the quote-aware end and the line end. Ask rows added for clean, checkout and reset, both tools.
+- Minor (backslash and backtick run count in plainTable) -> not changed; no real loss found.
+- Minor (wording "fails closed by construction") -> reworded in the guard.js comment: the end is the later of two ends.
+- Fuzz: new parts for odd-quote comment or heredoc before the git line, and real quoted arguments (with separators or an LF) and non-plain words. On the old code the fuzz finds 9 other losses in 30000; on the fix seeds 1-3 give 0 other losses and 0 deny changes (Bash push exception 212/213/213, PowerShell 243/273/257).
+- Verification: node --test hooks/ -> 1868 tests, 1867 pass, 0 fail, 1 skipped; node work/88/timing.js -> all shapes under 330 ms.
+
 ## Knowledge candidates
 - Plain reading / shell reading: the two readings of the git argument index; the argument end is the later of the two (seen: guard.js buildArgIndex).
 - Read word: a word with quotes and escapes removed; since #88 a git rule fires on the raw or the read word (seen: guard.js readWord).
