@@ -48,7 +48,7 @@ After every role dispatch (BA, Explorer, Architect, Dev, Tester, Reviewer, inclu
 - `gh api repos/R` must work (gives `default_branch`). If it fails or there is no `origin`, dispatch `roles:po` with `MODE: bootstrap` and the project folder (unattended: add `UNATTENDED: yes`). `STATUS: blocked` with FINDINGS: show them to the user and stop (unattended: there is no item yet, so do not park or label anything: append `bootstrap: <FINDINGS>` to the run file, then end the run like `BACKLOG EMPTY`: read and delete the run file, print the end-of-run summary, then `<promise>BACKLOG EMPTY</promise>`, then the last line `blocked at bootstrap: <reason>, needs you`; notably "first push needs the user's yes" or "migration commit not pushed"); the user fixes or ignores them, then dispatch again. Otherwise continue with the new repo.
 - Labels: run `node <this skill's base directory>/scripts/labels.js R` once per run, before touching any label. It creates only the missing standard labels (type, sev, prio, status) and prints `<n> created`.
 - Argument: an issue number, a request in words (step 1a), or `next`. For `next`, run `node <this skill's base directory>/scripts/next.js R` and read only its one output line. `BACKLOG EMPTY`: report that and stop (unattended: see Unattended runs). Otherwise continue with the printed `#<n>`. It skips `blocked`, `needs-you`, `in-progress`, `epic` (trackers, not work items) and issues blocked by open issues.
-- Housekeeping: for each folder in `.claude/worktrees/`, if its branch's PR is merged or closed, run `git worktree remove` on it and delete the local branch.
+- Housekeeping: for each folder in `.claude/worktrees/`, if its branch's PR is merged or closed, first (merged only) run step 11 for its issue, then run `git worktree remove` on it and delete the local branch.
 
 ## 1a. A request in words
 - Search open issues for its 3–5 key words. If one clearly matches, say which and use it.
@@ -164,3 +164,10 @@ Runs only when the user says the PR is merged (or `next` finds it merged) and th
 - `STATUS: none`: stop. `STATUS: prepared`: show the stages and release notes in at most 10 lines, link deploy.md.
 - For each stage in order, ask the user: "Run <stage>?". Only on an explicit yes for that stage dispatch `roles:release` with `MODE: run`, `STAGE: <name>`, `APPROVED=yes (user, <date>)`. Silence, "later" or a yes for another stage is not a yes. On `STATUS: gate-failed` report the failed check and stop; an override needs the user's stated reason, which you pass on.
 - Unattended: never dispatch `run`. Park the item: label `needs-you`, comment the path to the prepared deploy.md and which stages await the user's yes.
+
+## 11. Epic retrospective
+Runs from step 0 housekeeping, for a merged item whose issue has a `## Parent` epic, when no child of that epic is still open (check with REST) and no comment on the epic starts `## Retro`. Update the main checkout's default branch first so the children's `work/<n>/` files are present. No dispatch; read the data yourself.
+- Read each child's status.md log and review.md/implement.md round notes, and `git diff --stat` of the epic's merged PRs.
+- Review three points: what worked, which items needed rework rounds, which roles ran OVER BUDGET.
+- File each follow-up through step 8 (issues, not fixes).
+- Post one comment on the epic starting `## Retro`: the three points in at most 8 lines, plus the numbers of the issues filed. Then close the epic.
