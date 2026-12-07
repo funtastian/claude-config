@@ -1144,6 +1144,17 @@ scanTimed('#81 while-read pipes repeated, ending in a root carry', 'ls build | w
   asks88('Bash', ["git stash $'drop'"], 'stash');
   asks88('Bash', ['git checkout \\.', "git checkout .''"], LC88);
   asks88(PS88, ['git switch --`discard-changes main', 'git checkout `.', 'git checkout main <# n #> a.js -f'], LC88);
+  // round 2: a separator inside a command substitution does not end the outer command's arguments
+  asks88('Bash', ['git push origin $(git branch --show-current | tr -d x) --force', 'git push origin `echo x; true` --force'], FP88);
+  asks88('Bash', ['git push origin $(git branch --show-current | head -1) main'], 'main');
+  asks88(PS88, ['git push origin (git branch --show-current | Select-Object -First 1) --force', "git push origin $(git branch --show-current | Select-Object -First 1) --force", "git push origin $(git branch --show-current; '') --force"], FP88);
+  for (const tool of ['Bash', PS88]) {
+    asks88(tool, ['git clean $(echo x | cat) -f'], UT88);
+    asks88(tool, ['git checkout main $(echo x | cat) a.js -f', 'git checkout main $(echo x | cat) -f'], LC88);
+    asks88(tool, ['git push -uf origin feature', 'git push -fu origin feature', 'git push origin +feature', 'git push origin +HEAD:main', 'git push origin "+feature"'], FP88);
+    table('allow', ['git push -u origin feature', 'git push origin feature; echo +x'], tool);
+  }
+  asks88('Bash', ['git clean `echo x | cat` -f'], UT88);
   // AC7: quoted and escaped spellings of safe options stay without a decision
   for (const tool of ['Bash', PS88]) {
     table('allow', [

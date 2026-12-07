@@ -90,12 +90,15 @@ function termTable(text, ps, hidden, run) {
   }
   return nextTerm;
 }
-// Shell reading: hidden[p] = 1 for chars inside quotes, escapes and the char they escape, and PowerShell block comments.
+// Shell reading: hidden[p] = 1 for chars inside quotes, escapes and the char they escape, PowerShell block comments, and the text of
+// command substitutions ($( ), Bash backticks, PowerShell ( )), so a separator inside one does not end the outer command's arguments.
 function shellHidden(text, ps) {
   const n = text.length;
   const esc = ps ? '`' : '\\';
   const hidden = new Uint8Array(n);
   let q = ''; // '"', "'" or '$' (Bash $'...')
+  let depth = 0; // open $( ... ) substitutions (both dialects) and PowerShell ( ... ) groups: their text is hidden
+  let bt = false; // inside a Bash backtick pair: hidden
   for (let p = 0; p < n; p++) {
     const c = text[p];
     if (q === "'") { hidden[p] = 1; if (c === "'") q = ''; continue; }
@@ -104,12 +107,16 @@ function shellHidden(text, ps) {
     if (c === esc) { hidden[p] = 1; if (p + 1 < n) hidden[++p] = 1; }
     else if (c === '"' || c === "'") { q = c; hidden[p] = 1; }
     else if (c === '$' && text[p + 1] === "'" && !ps) { q = '$'; hidden[p] = hidden[++p] = 1; }
+    else if (c === '$' && text[p + 1] === '(') { depth++; hidden[p] = hidden[++p] = 1; }
+    else if (c === '(' && (ps || depth > 0)) { depth++; hidden[p] = 1; }
+    else if (c === ')' && depth > 0) { depth--; hidden[p] = 1; }
+    else if (c === '`' && !ps) { bt = !bt; hidden[p] = 1; }
     else if (ps && c === '<' && text[p + 1] === '#') {
       const j = text.indexOf('#>', p + 2);
       const e = j < 0 ? n : j + 2;
       hidden.fill(1, p, e);
       p = e - 1;
-    }
+    } else if (depth > 0 || bt) hidden[p] = 1;
   }
   return hidden;
 }
@@ -499,7 +506,7 @@ function buildReadWords(text, ps) {
 // Read-word predicates (tested on the read value).
 const RESET_HARD_WORD = (v) => v.toLowerCase() === '--hard';
 const RESET_MERGE_WORD = (v) => /^--(?:merge|keep)$/i.test(v);
-const PUSH_FORCE_WORD = (v) => /^(?:--force|-f)$/i.test(v);
+const PUSH_FORCE_WORD = (v) => /^(?:--force|-[a-z]*f[a-z]*|\+.+)$/i.test(v);
 const PUSH_MAIN_WORD = (v) => /\b(?:main|master)\b/i.test(v);
 const FORCE_GROUP_WORD = (v) => /^(?:--force|-[a-eg-zA-EG-Z]*[fF])/.test(v);
 
@@ -551,7 +558,7 @@ function gitAsk(text, ps) {
   return view === text ? null : gitAskChain(view, ps);
 }
 
-const FORCE_TOKEN = /\s(?:(?:--force|-f)(?:\s|$|\)|")|(?:"--force"|"-f"|'--force'|'-f')(?![^\s;&|()<>"']))/iy;
+const FORCE_TOKEN = /\s(?:(?:--force|-[a-z]*f[a-z]*)(?:\s|$|\)|")|\+[^\s;&|()<>"']|(?:"--force"|"-[a-z]*f[a-z]*"|'--force'|'-[a-z]*f[a-z]*'|"\+[^\s"]+"|'\+[^\s']+')(?![^\s;&|()<>"']))/iy;
 const MAIN_TOKEN = /\b(main|master)\b/iy;
 function gitScan(text, ps) {
   const n = text.length;
@@ -572,7 +579,6 @@ function gitScan(text, ps) {
       return p >= 0 && t[p] !== -1 && t[p] < stop;
     },
     tokenIn: (token, p) => ctx.tokenBetween(token, p, ctx.argEnd(p)),
-    // Start of the nearest `#>` at or after p, or -1 (PowerShell block comment end).
     // Read words (quotes and escapes removed) of the whole text, built once.
     readWords: () => (words ??= (budget -= n, buildReadWords(text, ps))),
     // Is there a word starting in [p, stop) whose read value satisfies pred?
@@ -595,6 +601,7 @@ function gitScan(text, ps) {
       return k < w.starts.length && w.starts[k] === p ? k : -1;
     },
     wordIn: (pred, p) => ctx.wordBetween(pred, p, ctx.argEnd(p)),
+    // Start of the nearest `#>` at or after p, or -1 (PowerShell block comment end).
     cmtClose: (p) => (cmtTable ??= (budget -= n, nextCloseTable(text)))[p],
   };
   const rules = [

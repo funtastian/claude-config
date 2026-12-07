@@ -45,6 +45,8 @@ const FOLLOW = ['tail -f log', 'rm -f x', 'grep -f pats', 'curl -fsSL https://x.
 const EQUOTES = [['\\"x" ; "', 'b'], ['"a\\" ; "', 'b'], ["\\'x' ; '", 'b'], ['`"x" ; "', 'p'], ['"a`" ; "', 'p']];
 const ESEPS = [['\\;', 'b'], ['\\|', 'b'], ['\\&', 'b'], ['`;', 'p'], ['`|', 'p']];
 const CMTS = ['<# n #>', '<# n\n#>'];
+// command substitutions holding a separator (never an end of the outer arguments); b = Bash only, p = PowerShell only, '' = both
+const SUBSTS = [['$(a | b)', ''], ['$(a; b)', ''], ['`a; b`', 'b'], ['(a | b)', 'p'], ['$( $(a | b) ; c )', '']];
 
 // Spell a word: plain, fully quoted, partly quoted, Bash $'..', Bash backslash inside, PowerShell backtick inside.
 const OPTWORD = (w) => w.startsWith('-') || ['drop', 'clear', 'pop', 'list'].includes(w) || /^[a-z]+$/.test(w);
@@ -81,7 +83,8 @@ function gen(r, ps) {
     else if (p < 0.7) parts.push({ t: pick(CONTS), k: 'cont' });
     else if (p < 0.76) { const [t, d] = pick(EQUOTES); parts.push({ t: ' ' + t, k: 'equote', d }); }
     else if (p < 0.82) { const [t, d] = pick(ESEPS); parts.push({ t: ' ' + t, k: 'esep', d }); }
-    else if (p < 0.88) parts.push({ t: ' ' + pick(CMTS), k: 'cmt' });
+    else if (p < 0.85) parts.push({ t: ' ' + pick(CMTS), k: 'cmt' });
+    else if (p < 0.9) { const [t, d] = pick(SUBSTS); parts.push({ t: ' ' + t, k: 'subst', d }); }
     else parts.push({ t: pick(SEPS), k: 'sep' });
   }
   if (r() < 0.5) { parts.push({ t: pick(SEPS), k: 'sep' }); parts.push({ t: ' ' + pick(FOLLOW), k: 'follow' }); }
@@ -99,7 +102,7 @@ function pushTag(g, ps) {
   for (const x of g.parts) {
     if (x.k === 'sep' || x.k === 'follow') return true;
     if (x.k === 'cont' && !(ps ? x.t.startsWith('`') : x.t === '\\\n')) return true;
-    if ((x.k === 'equote' || x.k === 'esep') && x.d !== dialect) return true;
+    if ((x.k === 'equote' || x.k === 'esep' || x.k === 'subst') && x.d !== '' && x.d !== dialect) return true;
     if (x.k === 'cmt' && !ps) return true;
     if (x.k === 'arg' && (x.d === '' || x.d === dialect) && forceOrMain(x.plain)) return false;
   }
