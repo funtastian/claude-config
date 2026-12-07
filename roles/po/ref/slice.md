@@ -5,7 +5,7 @@ Break an epic or too-big story into **tracer-bullet slices**: tickets that each 
 
 ## Rules
 - Each slice cuts a narrow but COMPLETE path through every layer (data, logic, UI, tests). Never a horizontal slice of one layer.
-- Each slice is demoable or verifiable on its own and fits lane M or less (one fresh context window).
+- Each slice is demoable or verifiable on its own and fits lane M or less (one fresh context window, about 500 changed lines).
 - Do any prefactoring first, as its own slice: make the change easy, then make the easy change.
 - Aim for 2 to 8 slices. More than 8 means the epic is itself several epics: slice the first part and say so.
 - **Wide refactor exception.** One mechanical change whose blast radius spans the codebase (rename a column, retype a shared symbol) cannot land green as a vertical slice. Sequence it as expand, migrate, contract: add the new form beside the old; migrate call sites in batches (one ticket per package or directory, each blocked by the expand); delete the old form in a ticket blocked by every batch.
