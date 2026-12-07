@@ -31,3 +31,5 @@ log:
 - 2026-12-07 dev round 4 dispatched
 - 2026-12-07 dev round 4 done (1845 pass; fuzz 0 other losses, 0 deny changes; timing < 0.43 s)
 - 2026-12-07 reviewer round 4 dispatched
+- 2026-12-07 reviewer round 4 changes-requested (2 critical: quote state before git; non-plain fallback ignores multi-line quotes), 117K OVER BUDGET?
+- 2026-12-07 dev round 5 dispatched (reviewer's two concrete fixes)
