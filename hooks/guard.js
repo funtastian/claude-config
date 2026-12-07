@@ -560,35 +560,68 @@ function gitAsk(text, ps) {
 
 const FORCE_TOKEN = /\s(?:(?:--force|-[a-z]*f[a-z]*)(?:\s|$|\)|")|\+[^\s;&|()<>"']|(?:"--force"|"-[a-z]*f[a-z]*"|'--force'|'-[a-z]*f[a-z]*'|"\+[^\s"]+"|'\+[^\s']+')(?![^\s;&|()<>"']))/iy;
 const MAIN_TOKEN = /\b(main|master)\b/iy;
+// Whitelist for the shared argument end: nextBad[k] = the first char at or after k that is not plain; nextLf[k] = the first LF at or after k.
+// Plain: ASCII letters, digits, space, tab, - _ . / : @ = , + ~ ^ * ? ! [ ], the quotes ' and ", and the separators ; | & < > #.
+// Not plain: any other char (backslash, backtick, $ ( ) { } %, non-ASCII, VT, FF, CR other than before an LF), `>|`, `--%`, and a # that
+// does not start the text or follow a space, tab or LF (PowerShell: or `<`, the block comment opener).
+const PLAIN_CHAR = /[A-Za-z0-9 \t\n\-_.\/:@=,+~^*?![\]'";|&<>#]/;
+function plainTable(text, ps) {
+  const n = text.length;
+  const nextBad = new Int32Array(n + 1).fill(n);
+  const nextLf = new Int32Array(n + 1).fill(n);
+  // PowerShell block comments (<# ... #>, or to the end if unclosed) may span lines: an LF inside one is not a line end. Their chars are still checked.
+  const inCmt = new Uint8Array(n + 1);
+  if (ps) {
+    let open = false;
+    for (let k = 0; k < n; k++) {
+      if (!open && text[k] === '<' && text[k + 1] === '#') { open = true; inCmt[k] = inCmt[k + 1] = 1; k++; continue; }
+      if (open && text[k] === '#' && text[k + 1] === '>') { inCmt[k] = inCmt[k + 1] = 1; open = false; k++; continue; }
+      inCmt[k] = open ? 1 : 0;
+    }
+  }
+  // An LF after an odd run of escape chars (backslash or backtick, either dialect; one CR may sit between) continues the line: not a line end.
+  const cont = new Uint8Array(n + 1);
+  for (let k = 0, run = 0; k < n; k++) {
+    const c = text[k];
+    if (c === '\n') { cont[k] = run % 2; run = 0; }
+    else if (c === '\\' || c === '`') run++;
+    else if (c !== '\r') run = 0;
+  }
+  for (let k = n - 1; k >= 0; k--) {
+    const c = text[k];
+    let bad = !PLAIN_CHAR.test(c);
+    if (c === '\r') bad = text[k + 1] !== '\n';
+    else if (c === '>' && text[k + 1] === '|') bad = true;
+    else if (c === '-' && text[k + 1] === '-' && text[k + 2] === '%') bad = true;
+    else if (c === '#' && k > 0 && text[k - 1] !== ' ' && text[k - 1] !== '\t' && text[k - 1] !== '\n' && !(ps && text[k - 1] === '<')) bad = true;
+    nextBad[k] = bad ? k : nextBad[k + 1];
+    nextLf[k] = c === '\n' && !inCmt[k] && !cont[k] ? k : nextLf[k + 1];
+  }
+  return { nextBad, nextLf };
+}
 function gitScan(text, ps) {
   const n = text.length;
   const start = /\bgit(\.exe)?\s+/gi;
   let budget = 4 * n + 100000; // total characters the scans may read; a pathological input runs out and asks
   let argIdx = null;
-  let nestIdx = null;
+  let plain = null;
+  let gitFrom = 0;
   let cmtTable = null;
   let words = null;
   const tables = new Map();
   const ctx = {
     ps,
-    // End of a git subcommand's own arguments, seen from position p (shared by checkout, clean, restore, switch, reset).
-    argEnd: (p) => (argIdx ??= buildArgIndex(text, ps)).nextTerm[p],
-    // End of push's arguments: the shared end, unless a nesting opener (a Bash backtick, `(` or `{`: covers $( <( >( ${ @( @{ and PowerShell
-    // groups and script blocks) follows anywhere on the same line; then the line end (fails closed). Only a plain `push a; tail -f x` uses the shared end.
-    pushEnd: (p) => {
-      if (!nestIdx) {
+    // End of a git subcommand's own arguments, seen from position p (shared by push, checkout, clean, restore, switch, reset). A whitelist:
+    // the shared end is used only when every char from the git word to the line end is plain (plainTable); otherwise the arguments read to the
+    // line end (LF), as BASE did for push. Fails closed by construction: it can only widen an end.
+    argEnd: (p) => {
+      if (!plain) {
         budget -= n;
-        const nest = new Int32Array(n + 1).fill(n);
-        const eol = new Int32Array(n + 1).fill(n);
-        for (let k = n - 1; k >= 0; k--) {
-          const c = text[k];
-          nest[k] = (c === '`' && !ps) || c === '(' || c === '{' ? k : nest[k + 1];
-          eol[k] = c === '\n' || c === '\r' ? k : eol[k + 1];
-        }
-        nestIdx = { nest, eol };
+        plain = plainTable(text, ps);
       }
-      return nestIdx.nest[p] < nestIdx.eol[p] ? nestIdx.eol[p] : ctx.argEnd(p);
+      return plain.nextBad[gitFrom] >= plain.nextLf[gitFrom] ? (argIdx ??= buildArgIndex(text, ps)).nextTerm[p] : Math.max(p, plain.nextLf[p]);
     },
+    pushEnd: (p) => ctx.argEnd(p),
     // Is there a token (from nextTokenTable) from position p up to position stop?
     tokenBetween: (token, p, stop) => {
       let t = tables.get(token);
@@ -722,6 +755,7 @@ function gitScan(text, ps) {
   };
   for (let m; (m = start.exec(text)); ) {
     const from = m.index + m[0].length;
+    gitFrom = m.index;
     const lim = mentionLimit(m.index);
     badPos = -1;
     let r = walk(m, from, lim < 0 ? n : lim);

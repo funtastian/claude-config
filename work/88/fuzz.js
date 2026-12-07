@@ -1,6 +1,6 @@
 // Differential fuzz for #88: BASE guard vs HEAD guard, both judged in-process.
 // Usage: node work/88/fuzz.js <base guard.js> <head guard.js> [count=100000] [seed=1]
-// Exit 1 on any ask -> no decision loss that is not a `git push` with every force / main token after push's own arguments and with no nesting opener (backtick, `(`, `{`) after push on its line, or any deny change.
+// Exit 1 on any ask -> no decision loss that is not a `git push` with every force / main token after push's own arguments and whose line (from the git word to the LF) is not a plain span (see plainSpan), or any deny change.
 const fs = require('fs');
 const vm = require('vm');
 
@@ -48,6 +48,9 @@ const EQUOTES = [['\\"x" ; "', 'b'], ['"a\\" ; "', 'b'], ["\\'x' ; '", 'b'], ['`
 const ESEPS = [['\\;', 'b'], ['\\|', 'b'], ['\\&', 'b'], ['`;', 'p'], ['`|', 'p']];
 const CMTS = ['<# n #>', '<# n\n#>'];
 // command substitutions holding a separator (never an end of the outer arguments); b = Bash only, p = PowerShell only, '' = both
+// odd spans the real shell reads differently (Bash >| and "x #y", PowerShell backtick-space, --%, typographic quotes, NBSP before #): none holds a
+// force word itself; they only move where push's arguments really end. d = dialect they are meaningful in ('' = both).
+const ODDS = [['>| out', 'b'], ['2>| out', 'b'], ['\\ #y', 'b'], ['\\\t#y', 'b'], ['x #y', 'b'], ['x\u000b#y', 'b'], ['x\f#y', 'b'], ['x` #y', 'p'], ['--%', 'p'], ['‘a;b’', 'p'], ['“a;b”', 'p'], ['„a;b”', 'p'], ['‘a\'\';b’', 'p'], ['a\r', ''], ['x #y', 'p']];
 const SUBSTS = [['"$(a "x;y")"', ''], ['"`a "x;y"`"', 'b'], ['${x:-a;b}', 'b'], ['<(a; b)', 'b'], ['{a; b}', 'p'], ['@{a=1; b=2}', 'p'], ['$(a | b)', ''], ['$(a; b)', ''], ['`a; b`', 'b'], ['(a | b)', 'p'], ['$( $(a | b) ; c )', '']];
 
 // Spell a word: plain, fully quoted, partly quoted, Bash $'..', Bash backslash inside, PowerShell backtick inside.
@@ -86,7 +89,8 @@ function gen(r, ps) {
     else if (p < 0.76) { const [t, d] = pick(EQUOTES); parts.push({ t: ' ' + t, k: 'equote', d }); }
     else if (p < 0.82) { const [t, d] = pick(ESEPS); parts.push({ t: ' ' + t, k: 'esep', d }); }
     else if (p < 0.85) parts.push({ t: ' ' + pick(CMTS), k: 'cmt' });
-    else if (p < 0.9) { const [t, d] = pick(SUBSTS); parts.push({ t: ' ' + t, k: 'subst', d }); }
+    else if (p < 0.89) { const [t, d] = pick(SUBSTS); parts.push({ t: ' ' + t, k: 'subst', d }); }
+    else if (p < 0.94) { const [t, d] = pick(ODDS); parts.push({ t: ' ' + t, k: 'odd', d }); }
     else parts.push({ t: pick(SEPS), k: 'sep' });
   }
   if (r() < 0.5) { parts.push({ t: pick(SEPS), k: 'sep' }); parts.push({ t: ' ' + pick(FOLLOW), k: 'follow' }); }
@@ -94,16 +98,37 @@ function gen(r, ps) {
   const glob = r() < 0.15 ? ' -C x' : '';
   const cmtSub = r() < 0.05 ? ' ' + pick(CMTS) : '';
   const cmd = `${pre}git${glob}${cmtSub} ${spell(sub, r, true, ps).t}${parts.map((x) => x.t).join('')}`;
-  return { cmd, sub, parts, subAt: `${pre}git${glob}${cmtSub} `.length };
+  return { cmd, sub, parts, gitAt: pre.length, subAt: `${pre}git${glob}${cmtSub} `.length };
 }
 const forceOrMain = (w) => /^(--force|-f)$/i.test(w) || /\b(main|master)\b/i.test(w);
+// Mirror of the guard's whitelist (plainTable): true when every char from the git word to the LF (Bash: LF only) is plain; a PowerShell block comment may span LFs.
+function plainSpan(t, from, ps) {
+  const ok = /[A-Za-z0-9 \t\-_.\/:@=,+~^*?![\]'";|&<>#]/;
+  let open = false;
+  let run = 0; // escape chars (backslash or backtick) just before this char; an LF after an odd run continues the line
+  for (let k = 0; k < t.length; k++) {
+    if (ps) {
+      if (!open && t[k] === '<' && t[k + 1] === '#') open = true;
+      else if (open && t[k] === '#' && t[k + 1] === '>') open = false;
+    }
+    if (k < from) continue;
+    const c = t[k];
+    if (c === '\n') { if (open || run % 2) { run = 0; continue; } return true; }
+    run = c === '\\' || c === '`' ? run + 1 : c === '\r' ? run : 0;
+    if (c === '\r') { if (t[k + 1] === '\n') continue; return false; }
+    if (!ok.test(c)) return false;
+    if (c === '>' && t[k + 1] === '|') return false;
+    if (c === '-' && t.startsWith('--%', k)) return false;
+    if (c === '#' && k > 0 && !' \t\n'.includes(t[k - 1]) && !(ps && t[k - 1] === '<')) return false;
+  }
+  return true;
+}
 // true only for push commands where no part before push's own argument end holds a force or main/master word (judged by the plain word)
 function pushTag(g, ps) {
   if (g.sub !== 'push') return false;
   const dialect = ps ? 'p' : 'b';
-  // a nesting opener anywhere after push on its line (up to the next LF or CR) makes push read to the line end (fails closed): never an exception
-  // (a PowerShell backtick is the escape / continuation char, not an opener)
-  if ((ps ? /[({]/ : /[`({]/).test(g.cmd.slice(g.subAt).split(/[\r\n]/)[0])) return false;
+  // a span that is not plain makes push read to the line end (fails closed): never an exception
+  if (!plainSpan(g.cmd, g.gitAt, ps)) return false;
   for (const x of g.parts) {
     if (x.k === 'sep' || x.k === 'follow') return true;
     if (x.k === 'cont' && !(ps ? x.t.startsWith('`') : x.t === '\\\n')) return true;

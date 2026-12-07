@@ -13,11 +13,11 @@ The git scan in hooks/guard.js now (1) extends the shared argument end (`buildAr
 - AC10 differential fuzz → `work/88/fuzz.js` (see Verification)
 
 ## Verification
-- `node --test hooks/` → 1797 tests, 1796 pass, 0 fail, 1 skipped (pre-existing skip)
-- `node work/88/fuzz.js git:245a4eb hooks/guard.js 100000 <seed>` (reads 245a4eb guard.js through git, no copy; the push exception now counts only pushes with no opener after push on their line; fuzz SUBSTS gained the quoted, `${}`, `<( )`, PS `{}` and `@{}` forms), seeds 1-3: other losses 0 and deny changes 0 in Bash and PowerShell. Push exception: Bash 529/542/537, PowerShell 886/911/948.
+- `node --test hooks/` → 1846 tests, 1845 pass, 0 fail, 1 skipped (pre-existing skip)
+- `node work/88/fuzz.js git:245a4eb hooks/guard.js 100000 <seed>`, seeds 1-3 → all exit 0. Bash push exception 239 / 238 / 228, PowerShell 271 / 289 / 278; other ask->no decision 0, deny changes 0 in every run. The generator now also emits odd spans (`>| out`, ` #y`, NBSP/VT/FF before `#`, PS backtick-space `#y`, `--%`, typographic quotes, lone CR); the exception tag uses a mirror of the guard whitelist (`plainSpan` in fuzz.js).
 - `node work/86/fuzz.js <BASE guard.js> hooks/guard.js 100000 1` (the SM's command) → Bash: loseOther 1363, PowerShell: loseOther 1428, deny changes 0 (round 1 figures). All of these are `git push` calls whose force/main token lies after push's own arguments (e.g. `git push >x |  grep -f pats`, `git push feature #  ls -F`): the exception the issue allows. work/86/fuzz.js only knows the clean exception, so it files them as "other"; work/88/fuzz.js (push exception, fixed continuation literal, new word forms) is the one that can verify AC10.
 - BASE copy: `work/88/base-guard.js` was not committed; BASE = `git show 245a4eb:hooks/guard.js` (extracted to the scratchpad).
-- 500 KB timing (`node work/88/timing.js`, 9 shapes of 450-510 KB: push with `$( ` runs, plain `; tail -f` runs, many pushes, `(` and `{` runs, PS `@{`, quoted substitutions, backtick pairs, 35000 lines): all 149-312 ms (< 2 s).
+- `node work/88/timing.js` → 9 shapes of 450-510 KB, 206-430 ms each (< 2 s).
 
 ## Deviations
 - The read pass takes word boundaries from a per-text word table (`buildReadWords`, linear, strict `gitWordEnd` mode) and looks a walk position up in it (`ctx.wordAt`) instead of calling `gitWordEnd` in `walk` before the rules. Reason: calling it at every `git` match is quadratic on `git $( git $( ...`. A word that is not a table word start (e.g. inside a quoted mention) gets only the raw rules (BASE behaviour).
@@ -39,11 +39,21 @@ The git scan in hooks/guard.js now (1) extends the shared argument end (`buildAr
 - Minor 1 (push -uf / +refspec scope not recorded in plan.md): not touched here, the SM owns plan.md.
 - Minor 2 (git inside a substitution runs past its own separators) and the duplicated Verification text: Verification text fixed; Minor 2 is fail-closed, left.
 
+## Review round 4 (SM decision: whitelist, fail closed by construction)
+- Round 3 Critical (non-separator stops: `>|`, ` #y`, PS backtick-space, `--%`, typographic quotes, NBSP/VT/FF before `#`) → fixed by a whitelist. `ctx.argEnd` (hooks/guard.js, `plainTable`) uses the shared argument end only when every char from the `git` word to the line end is plain; otherwise it reads to the line end. Push, clean, checkout, restore, switch and reset all use it (`ctx.pushEnd` is now an alias). The round 3 opener check is gone: `(`, `{`, backtick, `$` are simply not plain.
+- Plain: ASCII letters, digits, space, tab; `- _ . / : @ = , + ~ ^ * ? ! [ ]`; `'` `"`; `; | & < > #`. Not plain: `>|`, `--%`, a `#` that is not at the start or after space/tab/LF (PowerShell also allows `<#`), anything else (backslash, backtick, `$ ( ) { } %`, non-ASCII, VT, FF), a CR not before an LF.
+- Line end = LF only (Bash minor fixed in the fuzz and the guard). An LF after an odd run of backslash/backtick is a continuation, and an LF inside a PowerShell `<# #>` is not a line end either; without that the fuzz found 4 ask->allow losses (continuations, block comments).
+- Out-of-scope rows of round 3 (clean, checkout, reset with `>|`, ` #y`, `--%`, typographic quotes) now ask: ask rows added with every Critical example (force and main).
+- Gains (no decision -> ask): everyday set of 48 command/dialect pairs (`git checkout main; tail -f log`, `git clean -n; ls -F`, `git push origin feature; tail -f log`, pushes with `$(..)`, `# note`, `2>&1 | tail -f`, `é`, `%` etc.) → 0 changed against HEAD before this round. Gains appear only when a non-plain char (such as `$x`, `(a)`) shares the line with a git clean/checkout/... call that is followed by a separator and a force-like flag, e.g. `git clean $x; ls -F`, `git clean -n $x; rm -f y`, `git checkout main $B; tail -f l` now ask (4 of 8 such probes). The fuzz counts 21-23 % gains per run, but its generator is mostly odd spans (backslashes, quotes, substitutions); not an everyday rate.
+- Fuzz minor (Bash line end) → fixed: plainSpan mirror ends at LF only.
+- PowerShell here-string: `git push origin @"
+"@ --force` still asks, so it is not a limit; I could not build a no-decision here-string case. The Start-Process limit rows are in as known limits.
+
 ## Knowledge candidates
 - Plain reading / shell reading: the two readings of the git argument index; the argument end is the later of the two (seen: guard.js buildArgIndex).
 - Read word: a word with quotes and escapes removed; since #88 a git rule fires on the raw or the read word (seen: guard.js readWord).
-- Push exception: the only ask->no decision change allowed in the #88 fuzz: a push whose force / main token lies after push's own arguments and with no nesting opener after push on its line (seen: work/88/fuzz.js pushTag).
-- Nesting opener: a Bash backtick, `(` or `{` after push on its line; makes the push rules read to the line end (seen: hooks/guard.js pushEnd).
+- Plain span (`plainTable`): whitelist for the shared argument end: only when every char from the git word to the line end is plain, otherwise git's arguments read to the line end (seen: hooks/guard.js).
+- Push exception: the only ask->no decision change allowed in the #88 fuzz: a push whose force / main token lies after push's own arguments, on a line whose span is plain (seen: work/88/fuzz.js pushTag, plainSpan).
 
 ## Out of scope
 - guard.js (`start` regex): the `git` command word itself is not read with quotes removed (`"git" reset --hard`).

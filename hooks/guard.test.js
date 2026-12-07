@@ -1193,6 +1193,26 @@ scanTimed('#81 while-read pipes repeated, ending in a root carry', 'ls build | w
   // known limit
   knownLimit88('Bash', ['f=f; git clean -$f', "git reset $'\\x2d-hard'", "git clean $'\\055f'"]);
   knownLimit88(PS88, ["$f='f'; git clean -$f"]);
+  // Whitelist argument end (round 4): a span with anything the shell may read differently reads to the line end, so these still ask.
+  const MM88 = 'main/master';
+  asks88('Bash', ['git push origin feature >| out --force', 'git push origin feature 2>| out --force', 'git push origin x\\ #y --force', 'git push origin x\\\t#y --force',
+    'git push origin x #y --force', 'git push origin x\u000b#y --force', 'git push origin x\f#y --force'], FP88);
+  asks88('Bash', ['git push origin feature >|out main', 'git push origin x\\ #y main', 'git push origin x #y main', 'git push origin x\u000b#y main', 'git push origin x\f#y main'], MM88);
+  asks88(PS88, ['git push origin x` #y --force', 'git push --% origin x; --force', 'git push --% origin x #y --force', 'git push --% origin x & --force', 'git --% push origin x; --force',
+    'git push origin ‘a;b’ --force', 'git push origin “a;b” --force', "git push origin ‘a'';b’ --force"], FP88);
+  asks88(PS88, ['git push --% origin x; main', 'git push origin „a;b” main', 'git push origin x` #y main'], MM88);
+  asks88('Bash', ['git clean src >| out -f', 'git clean src\\ #y -f', 'git clean src x #y -f'], UT88);
+  asks88(PS88, ['git clean src --% x; -f', 'git clean src ‘a;b’ -f', 'git clean src` #y -f'], UT88);
+  asks88('Bash', ['git checkout main src >| out -f', 'git checkout main src\\ #y -f'], LC88);
+  asks88('Bash', ['git reset HEAD~1 >| out --hard', 'git reset HEAD~1\\ #y --hard'], 'reset');
+  asks88(PS88, ['git reset HEAD~1 --% x; --hard', 'git reset HEAD~1 ‘a;b’ --hard'], 'reset');
+  // everyday lines stay without a decision
+  for (const tool of ['Bash', PS88]) {
+    table('allow', ['git checkout main; tail -f log', 'git clean -n; ls -F', 'git push origin feature; tail -f log', 'git reset HEAD~1; tail -f log', 'git restore --staged src; rm -f x',
+      'git switch feature; grep -f pats x'], tool);
+  }
+  // known limit (no decision today and on BASE): Start-Process hands git its arguments as one string value. (PowerShell here-strings: `@"` ... `"@ --force` as push's own argument still asks.)
+  knownLimit88(PS88, ["Start-Process git -ArgumentList 'push origin x --force'", "Start-Process git -ArgumentList 'push','origin','main'"]);
   // AC9: linear on hostile input
   for (const tool of ['Bash', PS88]) {
     timedRun('88 push x; repeated + tail -f y', rep88('git push x; ') + 'tail -f y', 'allow', tool);
