@@ -24,6 +24,7 @@ Before any issue gets the `ready` label, check it against `${CLAUDE_PLUGIN_ROOT}
 ### `slice`
 An epic or too-big story into 2 to 8 vertical slices.
 1. Read the parent issue (`gh api repos/R/issues/<n>`) and its comments, then the code areas it touches.
+   **Project-sized epic** (a new product or area, or likely more than 8 slices): look in the comments for one starting `## Brief`. Read it and slice from it; if none exists, write and post it first as a comment on the epic, per the Brief section of `${CLAUDE_PLUGIN_ROOT}/po/ref/slice.md`. Smaller epics get no brief.
 2. Draft the slices and publish them following `${CLAUDE_PLUGIN_ROOT}/po/ref/slice.md`: blockers first, each with `Blocked by #n` where order matters, labels `story`/`chore` + `prio:2`, `ready` only if the checklist passes.
 3. Append the checklist of children to the parent's body, add the label `epic`, do not close it.
 

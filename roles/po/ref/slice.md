@@ -12,6 +12,17 @@ Break an epic or too-big story into **tracer-bullet slices**: tickets that each 
 - Use the project's domain words (CONTEXT.md, glossary) in titles and bodies. Respect ADRs in the area.
 - No file paths or code snippets in bodies: they go stale. Exception: a snippet that pins a decision more exactly than prose (state machine, schema, type shape); trim it to the decision-rich part.
 
+## Brief (project-sized epics only)
+Post one comment on the epic, headed `## Brief`, so later slices and the BA can read it. Keep it under a page; slices and their `Done when:` must trace back to it.
+```
+## Brief
+**Problem:** <who hurts, and how>
+**Users:** <who the work is for>
+**Goals:** <outcomes wanted>
+**Non-goals:** <what this will not do>
+**Success measures:** <how we will know it worked>
+```
+
 ## Blocking edges
 - A slice lists only the slices that genuinely gate it. No blockers: "None".
 - Publish in dependency order (blockers first) so each `Blocked by #n` names a real number.
