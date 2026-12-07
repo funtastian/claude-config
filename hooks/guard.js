@@ -565,6 +565,7 @@ function gitScan(text, ps) {
   const start = /\bgit(\.exe)?\s+/gi;
   let budget = 4 * n + 100000; // total characters the scans may read; a pathological input runs out and asks
   let argIdx = null;
+  let nestIdx = null;
   let cmtTable = null;
   let words = null;
   const tables = new Map();
@@ -572,6 +573,22 @@ function gitScan(text, ps) {
     ps,
     // End of a git subcommand's own arguments, seen from position p (shared by checkout, clean, restore, switch, reset).
     argEnd: (p) => (argIdx ??= buildArgIndex(text, ps)).nextTerm[p],
+    // End of push's arguments: the shared end, unless a nesting opener (a Bash backtick, `(` or `{`: covers $( <( >( ${ @( @{ and PowerShell
+    // groups and script blocks) follows anywhere on the same line; then the line end (fails closed). Only a plain `push a; tail -f x` uses the shared end.
+    pushEnd: (p) => {
+      if (!nestIdx) {
+        budget -= n;
+        const nest = new Int32Array(n + 1).fill(n);
+        const eol = new Int32Array(n + 1).fill(n);
+        for (let k = n - 1; k >= 0; k--) {
+          const c = text[k];
+          nest[k] = (c === '`' && !ps) || c === '(' || c === '{' ? k : nest[k + 1];
+          eol[k] = c === '\n' || c === '\r' ? k : eol[k + 1];
+        }
+        nestIdx = { nest, eol };
+      }
+      return nestIdx.nest[p] < nestIdx.eol[p] ? nestIdx.eol[p] : ctx.argEnd(p);
+    },
     // Is there a token (from nextTokenTable) from position p up to position stop?
     tokenBetween: (token, p, stop) => {
       let t = tables.get(token);
@@ -605,10 +622,10 @@ function gitScan(text, ps) {
     cmtClose: (p) => (cmtTable ??= (budget -= n, nextCloseTable(text)))[p],
   };
   const rules = [
-    [/push\b/iy, 'Force push rewrites remote history (use --force-with-lease if you must)', false, (p) => ctx.tokenBetween(FORCE_TOKEN, p + 4, ctx.argEnd(p + 4)),
-      ['push'], (end) => ctx.tokenBetween(FORCE_TOKEN, end - 1, ctx.argEnd(end)) || ctx.wordBetween(PUSH_FORCE_WORD, end, ctx.argEnd(end))],
-    [/push\b/iy, 'Pushing directly to main/master', false, (p) => ctx.tokenBetween(MAIN_TOKEN, p + 4, ctx.argEnd(p + 4)),
-      ['push'], (end) => ctx.tokenBetween(MAIN_TOKEN, end, ctx.argEnd(end)) || ctx.wordBetween(PUSH_MAIN_WORD, end, ctx.argEnd(end))],
+    [/push\b/iy, 'Force push rewrites remote history (use --force-with-lease if you must)', false, (p) => ctx.tokenBetween(FORCE_TOKEN, p + 4, ctx.pushEnd(p + 4)),
+      ['push'], (end) => ctx.tokenBetween(FORCE_TOKEN, end - 1, ctx.pushEnd(end)) || ctx.wordBetween(PUSH_FORCE_WORD, end, ctx.pushEnd(end))],
+    [/push\b/iy, 'Pushing directly to main/master', false, (p) => ctx.tokenBetween(MAIN_TOKEN, p + 4, ctx.pushEnd(p + 4)),
+      ['push'], (end) => ctx.tokenBetween(MAIN_TOKEN, end, ctx.pushEnd(end)) || ctx.wordBetween(PUSH_MAIN_WORD, end, ctx.pushEnd(end))],
     ...gitRules.map(([re, why, lowerOnly, args, names, readArgs]) => [re, why, lowerOnly, args ? (() => args(text, re.lastIndex, ctx)) : null, names, readArgs ? ((end) => readArgs(text, end, ctx)) : null]),
   ];
   // Quoted git mention (clean text only): a match that is a whole quoted word without `$` is read only up to its closing quote.

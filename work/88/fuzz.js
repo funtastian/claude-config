@@ -1,6 +1,6 @@
 // Differential fuzz for #88: BASE guard vs HEAD guard, both judged in-process.
 // Usage: node work/88/fuzz.js <base guard.js> <head guard.js> [count=100000] [seed=1]
-// Exit 1 on any ask -> no decision loss that is not a `git push` with every force / main token after push's own arguments, or any deny change.
+// Exit 1 on any ask -> no decision loss that is not a `git push` with every force / main token after push's own arguments and with no nesting opener (backtick, `(`, `{`) after push on its line, or any deny change.
 const fs = require('fs');
 const vm = require('vm');
 
@@ -12,7 +12,9 @@ function load(file) {
     require,
   };
   const ctx = vm.createContext(sandbox);
-  vm.runInContext(fs.readFileSync(file, 'utf8').replace(/^#!.*\n/, ''), ctx, { filename: file });
+  // a file path, or `git:<ref>` to read hooks/guard.js at that commit (no copy on disk)
+  const src = file.startsWith('git:') ? require('child_process').execFileSync('git', ['show', `${file.slice(4)}:hooks/guard.js`], { encoding: 'utf8', maxBuffer: 1 << 26 }) : fs.readFileSync(file, 'utf8');
+  vm.runInContext(src.replace(/^#!.*\n/, ''), ctx, { filename: file });
   return vm.runInContext(`(cmd, ps) => {
     let text = null;
     try { text = maskMentions(cmd, ps ? 'ps' : 'bash'); } catch { text = null; }
@@ -46,7 +48,7 @@ const EQUOTES = [['\\"x" ; "', 'b'], ['"a\\" ; "', 'b'], ["\\'x' ; '", 'b'], ['`
 const ESEPS = [['\\;', 'b'], ['\\|', 'b'], ['\\&', 'b'], ['`;', 'p'], ['`|', 'p']];
 const CMTS = ['<# n #>', '<# n\n#>'];
 // command substitutions holding a separator (never an end of the outer arguments); b = Bash only, p = PowerShell only, '' = both
-const SUBSTS = [['$(a | b)', ''], ['$(a; b)', ''], ['`a; b`', 'b'], ['(a | b)', 'p'], ['$( $(a | b) ; c )', '']];
+const SUBSTS = [['"$(a "x;y")"', ''], ['"`a "x;y"`"', 'b'], ['${x:-a;b}', 'b'], ['<(a; b)', 'b'], ['{a; b}', 'p'], ['@{a=1; b=2}', 'p'], ['$(a | b)', ''], ['$(a; b)', ''], ['`a; b`', 'b'], ['(a | b)', 'p'], ['$( $(a | b) ; c )', '']];
 
 // Spell a word: plain, fully quoted, partly quoted, Bash $'..', Bash backslash inside, PowerShell backtick inside.
 const OPTWORD = (w) => w.startsWith('-') || ['drop', 'clear', 'pop', 'list'].includes(w) || /^[a-z]+$/.test(w);
@@ -92,13 +94,16 @@ function gen(r, ps) {
   const glob = r() < 0.15 ? ' -C x' : '';
   const cmtSub = r() < 0.05 ? ' ' + pick(CMTS) : '';
   const cmd = `${pre}git${glob}${cmtSub} ${spell(sub, r, true, ps).t}${parts.map((x) => x.t).join('')}`;
-  return { cmd, sub, parts };
+  return { cmd, sub, parts, subAt: `${pre}git${glob}${cmtSub} `.length };
 }
 const forceOrMain = (w) => /^(--force|-f)$/i.test(w) || /\b(main|master)\b/i.test(w);
 // true only for push commands where no part before push's own argument end holds a force or main/master word (judged by the plain word)
 function pushTag(g, ps) {
   if (g.sub !== 'push') return false;
   const dialect = ps ? 'p' : 'b';
+  // a nesting opener anywhere after push on its line (up to the next LF or CR) makes push read to the line end (fails closed): never an exception
+  // (a PowerShell backtick is the escape / continuation char, not an opener)
+  if ((ps ? /[({]/ : /[`({]/).test(g.cmd.slice(g.subAt).split(/[\r\n]/)[0])) return false;
   for (const x of g.parts) {
     if (x.k === 'sep' || x.k === 'follow') return true;
     if (x.k === 'cont' && !(ps ? x.t.startsWith('`') : x.t === '\\\n')) return true;

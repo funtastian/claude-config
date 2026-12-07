@@ -13,11 +13,11 @@ The git scan in hooks/guard.js now (1) extends the shared argument end (`buildAr
 - AC10 differential fuzz → `work/88/fuzz.js` (see Verification)
 
 ## Verification
-- `node --test hooks/` → 1774 tests, 1773 pass, 0 fail, 1 skipped (pre-existing skip), 0 fail, 1 skipped (pre-existing skip)
-- `node work/88/fuzz.js <245a4eb guard.js> hooks/guard.js 100000 <seed>` (fuzz now has `$( )`, Bash backtick and PS `( )` parts), push exception / other / deny changes: seed 1 Bash 754/0/0, PowerShell 1054/0/0; seed 2 Bash 796/0/0, PowerShell 1061/0/0; seed 3 Bash 750/0/0, PowerShell 1095/0/0. All exit 0.
+- `node --test hooks/` → 1797 tests, 1796 pass, 0 fail, 1 skipped (pre-existing skip)
+- `node work/88/fuzz.js git:245a4eb hooks/guard.js 100000 <seed>` (reads 245a4eb guard.js through git, no copy; the push exception now counts only pushes with no opener after push on their line; fuzz SUBSTS gained the quoted, `${}`, `<( )`, PS `{}` and `@{}` forms), seeds 1-3: other losses 0 and deny changes 0 in Bash and PowerShell. Push exception: Bash 529/542/537, PowerShell 886/911/948.
 - `node work/86/fuzz.js <BASE guard.js> hooks/guard.js 100000 1` (the SM's command) → Bash: loseOther 1363, PowerShell: loseOther 1428, deny changes 0 (round 1 figures). All of these are `git push` calls whose force/main token lies after push's own arguments (e.g. `git push >x |  grep -f pats`, `git push feature #  ls -F`): the exception the issue allows. work/86/fuzz.js only knows the clean exception, so it files them as "other"; work/88/fuzz.js (push exception, fixed continuation literal, new word forms) is the one that can verify AC10.
 - BASE copy: `work/88/base-guard.js` was not committed; BASE = `git show 245a4eb:hooks/guard.js` (extracted to the scratchpad).
-- 500 KB timing (process run, round 2): nested `git $(`, `git $(git $(`, Bash backtick runs, PS `(` runs, `git clean $(a | b)` repeated: all under 0.4 s.
+- 500 KB timing (`node work/88/timing.js`, 9 shapes of 450-510 KB: push with `$( ` runs, plain `; tail -f` runs, many pushes, `(` and `{` runs, PS `@{`, quoted substitutions, backtick pairs, 35000 lines): all 149-312 ms (< 2 s).
 
 ## Deviations
 - The read pass takes word boundaries from a per-text word table (`buildReadWords`, linear, strict `gitWordEnd` mode) and looks a walk position up in it (`ctx.wordAt`) instead of calling `gitWordEnd` in `walk` before the rules. Reason: calling it at every `git` match is quadratic on `git $( git $( ...`. A word that is not a table word start (e.g. inside a quoted mention) gets only the raw rules (BASE behaviour).
@@ -32,10 +32,18 @@ The git scan in hooks/guard.js now (1) extends the shared argument end (`buildAr
 - Push force: now also `-uf`, `-fu` (any short-flag cluster with f) and `+refspec` (plain and quoted); ask rows added, plus allow rows for `-u` and `echo +x` after a separator.
 - Minor: misplaced `cmtClose` comment moved; BASE note and PowerShell count fixed → fixed.
 
+## Review round 3 (SM decision: fail closed instead of a context stack)
+- Round 2 Critical (separator inside quoted substitutions, `${ }`, `<( )`, `>( )`, PS `{ }`, `@{ }`, case pattern `)`) → fixed by failing closed: `ctx.pushEnd` (hooks/guard.js). Push uses the shared argument end only when no opener (Bash backtick, `(`, `{`; these cover `$( $(( <( >( ${ @( @{`) follows push on the same line; otherwise it reads to the line end like BASE. A PowerShell backtick is the escape / continuation char, so it is not an opener there (fuzz showed continuation losses otherwise). Only plain false asks such as `git push origin x; tail -f log` stay gone.
+- Round 2 shellHidden substitution hiding kept: it still widens the argument end of the other rules.
+- Ask rows added for every Critical example, both dialects, force and main (guard.test.js, "Round 3"). Allow rows kept (`; tail -f log`, `| grep -f pats`), plus `#  ls -F`.
+- Minor 1 (push -uf / +refspec scope not recorded in plan.md): not touched here, the SM owns plan.md.
+- Minor 2 (git inside a substitution runs past its own separators) and the duplicated Verification text: Verification text fixed; Minor 2 is fail-closed, left.
+
 ## Knowledge candidates
 - Plain reading / shell reading: the two readings of the git argument index; the argument end is the later of the two (seen: guard.js buildArgIndex).
 - Read word: a word with quotes and escapes removed; since #88 a git rule fires on the raw or the read word (seen: guard.js readWord).
-- Push exception: the only ask->no decision change allowed in the #88 fuzz (seen: work/88/fuzz.js pushTag).
+- Push exception: the only ask->no decision change allowed in the #88 fuzz: a push whose force / main token lies after push's own arguments and with no nesting opener after push on its line (seen: work/88/fuzz.js pushTag).
+- Nesting opener: a Bash backtick, `(` or `{` after push on its line; makes the push rules read to the line end (seen: hooks/guard.js pushEnd).
 
 ## Out of scope
 - guard.js (`start` regex): the `git` command word itself is not read with quotes removed (`"git" reset --hard`).

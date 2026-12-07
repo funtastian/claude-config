@@ -1115,11 +1115,24 @@ scanTimed('#81 while-read pipes repeated, ending in a root carry', 'ls build | w
     // AC6: push reads only its own arguments
     table('allow', [
       'git push origin x; tail -f log', 'git push origin feature && rm -f x', 'git push origin feature && echo --force', 'git push origin feature && git checkout main',
-      'git push origin feature | grep -f pats', 'git push origin feature # main', 'git push origin feature\ngit log main',
+      'git push origin feature | grep -f pats', 'git push origin feature # main', 'git push origin feature\ngit log main', 'git push origin feature #  ls -F',
     ], tool);
     asks88(tool, ['git push origin feature --force', 'git push origin feature 2>x -f'], FP88);
     asks88(tool, ['git push origin main 2>&1 | tail -3', 'git push origin feature:main'], 'main');
   }
+  // Round 3: any nesting opener after push makes push read to the line end (fails closed)
+  asks88('Bash', [
+    'git push origin "$(echo "a;b")" --force', 'git push origin "$(git log -1 --format="%h|%s" | cut -c1-3)" --force',
+    'git push origin "`echo "a;b"`" --force', 'git push origin ${x:-a;b} --force', 'git push origin ${x:-a|b} --force',
+    'git push origin <(echo a; echo b) --force', 'git push origin >(cat; true) --force', 'git push origin $(case x in a) echo a;; esac) --force',
+    'git push origin $(a; b) --force', 'git push origin `a; b` --force', 'git push origin $((1;2)) --force',
+  ], FP88);
+  asks88(PS88, [
+    'git push origin "$(echo "a;b")" --force', 'git push origin {a; b} --force', 'git push origin @{a=1; b=2} --force',
+    'git push origin (a; b) --force', 'git push origin $(a; b) --force', 'git push origin @(a; b) --force',
+  ], FP88);
+  asks88('Bash', ['git push origin "$(echo "a;b")" main', 'git push origin ${x:-a;b} main'], 'main');
+  asks88(PS88, ['git push origin {a; b} main', 'git push origin @{a=1; b=2} main'], 'main');
   asks88('Bash', ['git push origin \\\n--force'], FP88);
   asks88(PS88, ['git push origin `\n--force'], FP88);
   // AC2 / AC3 / AC4 / AC6: every git word is read with its quotes and escapes removed (reset and push)
