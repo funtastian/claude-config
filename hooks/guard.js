@@ -24,17 +24,23 @@ const MAX_GIT_OPTIONS = 12;
 const gitRules = [
   [new RegExp(String.raw`reset\s+--hard\b`, 'iy'), 'git reset --hard discards uncommitted work'],
   // --hard / --merge / --keep anywhere in reset's own arguments (the rule above keeps its reason for the forms it already matched).
-  [/reset\s/iy, 'git reset --hard discards uncommitted work', false, (text, end, ctx) => ctx.tokenBetween(RESET_HARD_TOKEN, end - 1, ctx.argEnd(end))],
-  [/reset\s/iy, 'git reset --merge / --keep discards uncommitted work', false, (text, end, ctx) => ctx.tokenBetween(RESET_MERGE_TOKEN, end - 1, ctx.argEnd(end))],
-  [/clean\s/iy, 'git clean -f permanently deletes untracked files', false, (text, end, ctx) => cleanForces(text, end, ctx)],
+  [/reset\s/iy, 'git reset --hard discards uncommitted work', false, (text, end, ctx) => ctx.tokenBetween(RESET_HARD_TOKEN, end - 1, ctx.argEnd(end)),
+    ['reset'], (text, end, ctx) => ctx.wordBetween(RESET_HARD_WORD, end - 1, ctx.argEnd(end))],
+  [/reset\s/iy, 'git reset --merge / --keep discards uncommitted work', false, (text, end, ctx) => ctx.tokenBetween(RESET_MERGE_TOKEN, end - 1, ctx.argEnd(end)),
+    ['reset'], (text, end, ctx) => ctx.wordBetween(RESET_MERGE_WORD, end - 1, ctx.argEnd(end))],
+  [/clean\s/iy, 'git clean -f permanently deletes untracked files', false, (text, end, ctx) => cleanForces(text, end, ctx),
+    ['clean'], (text, end, ctx) => cleanForces(text, end, ctx, true)],
   // Case-sensitive on purpose: -D force-deletes, lowercase -d is the safe delete (and only a lowercase `git`).
-  [new RegExp(String.raw`branch\s+(?:-D\b|"-D"|'-D')`, 'y'), 'Force-deleting a branch', true],
-  [new RegExp(String.raw`(checkout|restore)\s+(--\s+)?(?:\.|"\."|'\.')(\s|$|\)|")`, 'iy'), 'Discarding all local changes'],
+  [new RegExp(String.raw`branch\s+(?:-D\b|"-D"|'-D')`, 'y'), 'Force-deleting a branch', true, null, ['branch'], branchForceRead],
+  [new RegExp(String.raw`(checkout|restore)\s+(--\s+)?(?:\.|"\."|'\.')(\s|$|\)|")`, 'iy'), 'Discarding all local changes', false, null, ['checkout', 'restore'], dotDiscardRead],
   // No rule for `checkout -B` / `switch -C` (branch reset): the reflog keeps the old tip and the working tree is untouched; a force flag still asks.
-  [/checkout\s/iy, 'Discarding local changes to files', false, (text, end, ctx) => checkoutDiscards(text, end, ctx)],
-  [/restore\s/iy, 'Discarding local changes to files', false, (text, end, ctx) => restoreDiscards(text, end, ctx)],
-  [/switch\s/iy, 'git switch --discard-changes / --force discards local changes', false, (text, end, ctx) => switchDiscards(text, end, ctx)],
-  [/stash\s+(?:(?:drop|clear)\b|"(?:drop|clear)"|'(?:drop|clear)')/iy, 'git stash drop / clear permanently deletes stashed changes'],
+  [/checkout\s/iy, 'Discarding local changes to files', false, (text, end, ctx) => checkoutDiscards(text, end, ctx),
+    ['checkout'], (text, end, ctx) => checkoutDiscards(text, end, ctx, true)],
+  [/restore\s/iy, 'Discarding local changes to files', false, (text, end, ctx) => restoreDiscards(text, end, ctx),
+    ['restore'], (text, end, ctx) => restoreDiscards(text, end, ctx, true)],
+  [/switch\s/iy, 'git switch --discard-changes / --force discards local changes', false, (text, end, ctx) => switchDiscards(text, end, ctx),
+    ['switch'], (text, end, ctx) => switchDiscards(text, end, ctx, true)],
+  [/stash\s+(?:(?:drop|clear)\b|"(?:drop|clear)"|'(?:drop|clear)')/iy, 'git stash drop / clear permanently deletes stashed changes', false, null, ['stash'], stashDropRead],
 ];
 // Argument readers for the rules above: read the words after the keyword (at most MAX_GIT_OPTIONS of them; needing more fails closed
 // and the rule fires). A word ends at whitespace or a command separator; a separator or the end of the text ends the arguments.
@@ -143,13 +149,14 @@ function nextTokenTable(text, token) {
 // Like nextWord, but also steps over a line continuation of the dialect at a word start and over redirection operators (`<`, `>`, the `&`
 // of `>&` / `<&` / `&>`); returns null at the end of the text or at any other separator. It does not stop at line ends: the readers
 // compare the word start with ctx.argEnd.
-function argWord(text, i, ps) {
+function argWord(text, i, ps, cm) {
   const n = text.length;
   for (;;) {
     while (i < n && /\s/.test(text[i])) i++;
     if (i >= n) return null;
     const c = text[i];
-    if (!ps && c === '\\' && text[i + 1] === '\n') i += 2;
+    if (cm && ps && c === '<' && text[i + 1] === '#') { const j = cm.cmtClose(i + 2); if (j < 0) return null; i = j + 2; } // read mode: a block comment is whitespace
+    else if (!ps && c === '\\' && text[i + 1] === '\n') i += 2;
     else if (ps && c === '`' && text[i + 1] === '\n') i += 2;
     else if (ps && c === '`' && text[i + 1] === '\r' && text[i + 2] === '\n') i += 3;
     else if (c === '<' || c === '>') { i++; if (text[i] === '&') i++; }
@@ -170,37 +177,41 @@ function quotedContent(w) {
   if (l < 2 || (w[0] !== '"' && w[0] !== "'") || w[l - 1] !== w[0] || w.indexOf(w[0], 1) !== l - 1) return null;
   return w.slice(1, -1);
 }
-function cleanForces(text, i, ctx) {
+function cleanForces(text, i, ctx, read) {
   const end = ctx.argEnd(i);
+  const cm = read ? ctx : null;
+  const rw = (w) => (read ? readWord(w, ctx.ps) ?? w : w);
   for (let k = 0; k < MAX_GIT_OPTIONS; k++) {
-    const r = argWord(text, i, ctx.ps);
+    const r = argWord(text, i, ctx.ps, cm);
     if (!r || r[0] >= end) return false;
-    const w = text.slice(r[0], r[1]);
+    const w = rw(text.slice(r[0], r[1]));
     i = r[1];
     if (w === '--') return false;
     if (w.startsWith('--force')) return true;
     const q = quotedContent(w);
     if (q !== null) { const ql = shortLetters(q); if (q.startsWith('--force') || (ql !== null && /[fF]/.test(ql))) return true; }
     // git reads options after paths too: a force token later in clean's own arguments asks (fail closed; a newline or `;` may sit in a quote).
-    if (w[0] !== '-') return ctx.tokenIn(CLEAN_FORCE_TOKEN, r[0]);
+    if (w[0] !== '-') return ctx.tokenIn(CLEAN_FORCE_TOKEN, r[0]) || (read && ctx.wordIn(FORCE_GROUP_WORD, r[0]));
     const l = shortLetters(w);
     if (l !== null && /[fF]/.test(l)) return true;
-    if (w === '-e' || w === '--exclude') { const v = argWord(text, i, ctx.ps); if (!v || v[0] >= end) return false; i = v[1]; }
+    if (w === '-e' || w === '--exclude') { const v = argWord(text, i, ctx.ps, cm); if (!v || v[0] >= end) return false; i = v[1]; }
   }
   return true;
 }
 const quotedForceWord = (w) => w === '"-f"' || w === "'-f'" || w === '"--force"' || w === "'--force'";
-function checkoutDiscards(text, i, ctx) {
+function checkoutDiscards(text, i, ctx, read) {
+  const cm = read ? ctx : null;
+  const rw = (w) => (read ? readWord(w, ctx.ps) ?? w : w);
   let commits = 0;
   let branchValue = false;
   let words = 0; // non-option words read so far (a -b value counts)
   for (let k = 0; k < MAX_GIT_OPTIONS; k++) {
     const prev = i;
-    const r = argWord(text, i, ctx.ps);
+    const r = argWord(text, i, ctx.ps, cm);
     if (!r) return false;
-    const w = text.slice(r[0], r[1]);
+    const w = rw(text.slice(r[0], r[1]));
     i = r[1];
-    if (w === '--') return argWord(text, i, ctx.ps) !== null || (ctx.ps && psContinuationAt(text, i, text.length));
+    if (w === '--') return argWord(text, i, ctx.ps, cm) !== null || (ctx.ps && psContinuationAt(text, i, text.length));
     if (quotedForceWord(w)) return true;
     if (w[0] === '-') {
       if (forceWord(w, 'b') || w === '--pathspec-from-file' || w.startsWith('--pathspec-from-file=')) return true;
@@ -212,7 +223,7 @@ function checkoutDiscards(text, i, ctx) {
     else if (text[i] === '<' || text[i] === '>') continue; // a redirection fd (`2>&1`), not an argument
     else if (words++, ++commits > 1) {
       // git reads options after paths too: a later force token in checkout's own arguments asks (fail closed).
-      return ctx.tokenIn(CHECKOUT_FORCE_TOKEN, r[0]);
+      return ctx.tokenIn(CHECKOUT_FORCE_TOKEN, r[0]) || (read && ctx.wordIn(FORCE_GROUP_WORD, r[0]));
     }
   }
   return true;
@@ -226,8 +237,10 @@ function forceWord(w, valueLetter) {
   const v = l.search(valueLetter === 'b' ? /[bB]/ : /[cC]/);
   return /[fF]/.test(v < 0 ? l : l.slice(0, v));
 }
-function restoreDiscards(text, i, ctx) {
+function restoreDiscards(text, i, ctx, read) {
   const ps = ctx.ps;
+  const cm = read ? ctx : null;
+  const rw = (w) => (read ? readWord(w, ps) ?? w : w);
   const end = ctx.argEnd(i);
   let staged = false;
   let worktree = false;
@@ -238,11 +251,11 @@ function restoreDiscards(text, i, ctx) {
   for (let k = 0; k < MAX_GIT_OPTIONS; k++) {
     // PowerShell: a backtick that ends a line is a continuation, but a restore with nothing else after it is still read as a path (BASE read the backtick as a word).
     if (ps && !paths && psContinuationAt(text, i, end)) paths = true;
-    const r = argWord(text, i, ps);
+    const r = argWord(text, i, ps, cm);
     if (!r || r[0] >= end) return paths && (!staged || worktree);
-    const w = text.slice(r[0], r[1]);
+    const w = rw(text.slice(r[0], r[1]));
     i = r[1];
-    if (w === '--') { const x = argWord(text, i, ps); return (paths || (x !== null && x[0] < end)) && (!staged || worktree); }
+    if (w === '--') { const x = argWord(text, i, ps, cm); return (paths || (x !== null && x[0] < end)) && (!staged || worktree); }
     if (w[0] !== '-') {
       // a fully quoted --worktree / -W still sets worktree; the word otherwise stays a path
       const q = quotedContent(w);
@@ -253,7 +266,7 @@ function restoreDiscards(text, i, ctx) {
     if (w === '--staged') { if (!paths) staged = true; }
     else if (longAbbrev(w, '--worktree')) worktree = true;
     else if (w === '--pathspec-from-file' || w.startsWith('--pathspec-from-file=')) paths = true;
-    else if (w === '-s' || w === '--source') { const v = argWord(text, i, ps); if (!v || v[0] >= end) return paths && (!staged || worktree); i = v[1]; }
+    else if (w === '-s' || w === '--source') { const v = argWord(text, i, ps, cm); if (!v || v[0] >= end) return paths && (!staged || worktree); i = v[1]; }
     else {
       // Short group: stop at `s`, the rest is its attached value (-sStaging).
       const l = shortLetters(w);
@@ -266,13 +279,15 @@ function restoreDiscards(text, i, ctx) {
   }
   return true;
 }
-function switchDiscards(text, i, ctx) {
+function switchDiscards(text, i, ctx, read) {
   const end = ctx.argEnd(i);
+  const cm = read ? ctx : null;
+  const rw = (w) => (read ? readWord(w, ctx.ps) ?? w : w);
   let words = 0;
   for (let k = 0; k < MAX_GIT_OPTIONS; k++) {
-    const r = argWord(text, i, ctx.ps);
+    const r = argWord(text, i, ctx.ps, cm);
     if (!r || r[0] >= end) return false;
-    const w = text.slice(r[0], r[1]);
+    const w = rw(text.slice(r[0], r[1]));
     i = r[1];
     if (w === '--') return false;
     const q = quotedContent(w);
@@ -285,6 +300,22 @@ function switchDiscards(text, i, ctx) {
     if (longAbbrev(w, '--discard-changes') || forceWord(w, 'c')) return true;
   }
   return true;
+}
+// Read-mode readers for the rules that match a keyword and one argument: the first argument word (read) within the argument end.
+function firstReadWord(text, end, ctx) {
+  const r = argWord(text, end, ctx.ps, ctx);
+  if (!r || r[0] >= ctx.argEnd(end)) return null;
+  return [readWord(text.slice(r[0], r[1]), ctx.ps) ?? text.slice(r[0], r[1]), r[1]];
+}
+function branchForceRead(text, end, ctx) { const w = firstReadWord(text, end, ctx); return w !== null && w[0] === '-D'; }
+function stashDropRead(text, end, ctx) { const w = firstReadWord(text, end, ctx); return w !== null && /^(?:drop|clear)$/i.test(w[0]); }
+function dotDiscardRead(text, end, ctx) {
+  const w = firstReadWord(text, end, ctx);
+  if (w === null) return false;
+  if (w[0] === '.') return true;
+  if (w[0] !== '--') return false;
+  const x = firstReadWord(text, w[1], ctx);
+  return x !== null && x[0] === '.';
 }
 const isSpace = (c) => c === ' ' || c === '\t' || c === '\n' || c === '\r' || c === '\v' || c === '\f';
 // End index of the word starting at i, or -1 if it cannot be parsed (unterminated quote, $( without ")" ).
@@ -354,6 +385,120 @@ function gitWordEnd(s, i, ps, limit) {
   return n;
 }
 
+// ---- read words ---------------------------------------------------------------------------------------------------------
+// The read value of a word: its quotes and escapes removed, as the shell passes it to git (`-"f"`, `$'-f'`, `-\f` all read `-f`), or null
+// if that cannot be told (unterminated quote, `$(`, a Bash backtick pair, a PowerShell `(`). Bash: backslash stands for the next char
+// (before a line feed it vanishes); inside "..." it is removed only before " \ $ ` and LF; '...' is literal; $'...' decodes \\ \' \" only.
+// PowerShell: a backtick stands for the next char (before a line feed or CR LF it vanishes) outside single quotes; '' and "" inside the
+// same quotes stand for one quote.
+function readWord(w, ps) {
+  const n = w.length;
+  const esc = ps ? '`' : '\\';
+  let out = '';
+  let i = 0;
+  while (i < n) {
+    const c = w[i];
+    if (c === '"') {
+      i++;
+      for (;;) {
+        if (i >= n) return null;
+        const d = w[i];
+        if (d === '"') {
+          if (ps && w[i + 1] === '"') { out += '"'; i += 2; continue; }
+          i++;
+          break;
+        }
+        if (d === esc) {
+          const e = w[i + 1];
+          if (e === undefined) return null;
+          if (e === '\n') i += 2;
+          else if (ps && e === '\r' && w[i + 2] === '\n') i += 3;
+          else if (ps || e === '"' || e === '\\' || e === '$' || e === '`') { out += e; i += 2; }
+          else { out += d; i++; }
+          continue;
+        }
+        if ((d === '$' && w[i + 1] === '(') || (!ps && d === '`')) return null;
+        out += d;
+        i++;
+      }
+    } else if (c === "'") {
+      i++;
+      for (;;) {
+        if (i >= n) return null;
+        if (w[i] === "'") {
+          if (ps && w[i + 1] === "'") { out += "'"; i += 2; continue; }
+          i++;
+          break;
+        }
+        out += w[i++];
+      }
+    } else if (c === '$' && w[i + 1] === "'" && !ps) {
+      i += 2;
+      for (;;) {
+        if (i >= n) return null;
+        const d = w[i];
+        if (d === "'") { i++; break; }
+        const e = w[i + 1];
+        if (d === '\\' && (e === '\\' || e === "'" || e === '"')) { out += e; i += 2; } else { out += d; i++; }
+      }
+    } else if ((c === '$' && w[i + 1] === '(') || (c === '(' && ps) || (c === '`' && !ps)) {
+      return null;
+    } else if (c === esc) {
+      const e = w[i + 1];
+      if (e === undefined) { out += c; i++; } else if (e === '\n') i += 2;
+      else if (ps && e === '\r' && w[i + 2] === '\n') i += 3;
+      else { out += e; i += 2; }
+    } else { out += c; i++; }
+  }
+  return out;
+}
+const MAX_READ_FAILS = 16; // unparseable words that may scan to the end of the text; later words are split at whitespace
+// Per text, in one left-to-right pass: every word (block comments skipped on PowerShell) with its start, end and read value. nextIdx[p] =
+// the index of the first word starting at or after p. A word gitWordEnd cannot parse runs to the next whitespace and keeps its raw text.
+function buildReadWords(text, ps) {
+  const n = text.length;
+  const starts = [];
+  const ends = [];
+  const values = [];
+  const ok = [];
+  let fails = 0;
+  let i = 0;
+  while (i < n) {
+    if (isSpace(text[i])) { i++; continue; }
+    if (ps && text[i] === '<' && text[i + 1] === '#') {
+      const j = text.indexOf('#>', i + 2);
+      i = j < 0 ? n : j + 2;
+      continue;
+    }
+    let e = fails < MAX_READ_FAILS ? gitWordEnd(text, i, ps) : -1;
+    if (e < 0) {
+      fails++;
+      e = i + 1;
+      while (e < n && !isSpace(text[e])) e++;
+    }
+    const raw = text.slice(i, e);
+    const v = readWord(raw, ps);
+    starts.push(i);
+    ends.push(e);
+    values.push(v ?? raw);
+    ok.push(v !== null);
+    i = e;
+  }
+  const nextIdx = new Int32Array(n + 1);
+  nextIdx[n] = starts.length;
+  for (let p = n - 1, k = starts.length - 1; p >= 0; p--) {
+    if (k >= 0 && starts[k] === p) k--;
+    nextIdx[p] = k + 1;
+  }
+  return { starts, ends, values, ok, nextIdx, hits: new Map() };
+}
+// Read-word predicates (tested on the read value).
+const RESET_HARD_WORD = (v) => v.toLowerCase() === '--hard';
+const RESET_MERGE_WORD = (v) => /^--(?:merge|keep)$/i.test(v);
+const PUSH_FORCE_WORD = (v) => /^(?:--force|-f)$/i.test(v);
+const PUSH_MAIN_WORD = (v) => /\b(?:main|master)\b/i.test(v);
+const FORCE_GROUP_WORD = (v) => /^(?:--force|-[a-eg-zA-EG-Z]*[fF])/.test(v);
+
 // Joined view: the text with line continuations removed (Bash backslash + LF; PowerShell backtick + LF or CR LF). A continuation
 // char counts only if it ends a run of that char of odd length. One left-to-right pass. Used only after the original text gave no reason.
 function joinContinuations(text, ps) {
@@ -410,6 +555,7 @@ function gitScan(text, ps) {
   let budget = 4 * n + 100000; // total characters the scans may read; a pathological input runs out and asks
   let argIdx = null;
   let cmtTable = null;
+  let words = null;
   const tables = new Map();
   const ctx = {
     ps,
@@ -423,12 +569,36 @@ function gitScan(text, ps) {
     },
     tokenIn: (token, p) => ctx.tokenBetween(token, p, ctx.argEnd(p)),
     // Start of the nearest `#>` at or after p, or -1 (PowerShell block comment end).
+    // Read words (quotes and escapes removed) of the whole text, built once.
+    readWords: () => (words ??= (budget -= n, buildReadWords(text, ps))),
+    // Is there a word starting in [p, stop) whose read value satisfies pred?
+    wordBetween: (pred, p, stop) => {
+      const w = ctx.readWords();
+      let hit = w.hits.get(pred);
+      if (!hit) {
+        const cnt = w.values.length;
+        hit = new Int32Array(cnt + 1).fill(-1);
+        for (let k = cnt - 1; k >= 0; k--) hit[k] = pred(w.values[k]) ? k : hit[k + 1];
+        w.hits.set(pred, hit);
+      }
+      const h = hit[w.nextIdx[p]];
+      return h >= 0 && w.starts[h] < stop;
+    },
+    // Index of the word starting exactly at p, or -1.
+    wordAt: (p) => {
+      const w = ctx.readWords();
+      const k = w.nextIdx[p];
+      return k < w.starts.length && w.starts[k] === p ? k : -1;
+    },
+    wordIn: (pred, p) => ctx.wordBetween(pred, p, ctx.argEnd(p)),
     cmtClose: (p) => (cmtTable ??= (budget -= n, nextCloseTable(text)))[p],
   };
   const rules = [
-    [/push\b/iy, 'Force push rewrites remote history (use --force-with-lease if you must)', false, (p) => ctx.tokenBetween(FORCE_TOKEN, p + 4, ctx.argEnd(p + 4))],
-    [/push\b/iy, 'Pushing directly to main/master', false, (p) => ctx.tokenBetween(MAIN_TOKEN, p + 4, ctx.argEnd(p + 4))],
-    ...gitRules.map(([re, why, lowerOnly, args]) => [re, why, lowerOnly, args ? (() => args(text, re.lastIndex, ctx)) : null]),
+    [/push\b/iy, 'Force push rewrites remote history (use --force-with-lease if you must)', false, (p) => ctx.tokenBetween(FORCE_TOKEN, p + 4, ctx.argEnd(p + 4)),
+      ['push'], (end) => ctx.tokenBetween(FORCE_TOKEN, end - 1, ctx.argEnd(end)) || ctx.wordBetween(PUSH_FORCE_WORD, end, ctx.argEnd(end))],
+    [/push\b/iy, 'Pushing directly to main/master', false, (p) => ctx.tokenBetween(MAIN_TOKEN, p + 4, ctx.argEnd(p + 4)),
+      ['push'], (end) => ctx.tokenBetween(MAIN_TOKEN, end, ctx.argEnd(end)) || ctx.wordBetween(PUSH_MAIN_WORD, end, ctx.argEnd(end))],
+    ...gitRules.map(([re, why, lowerOnly, args, names, readArgs]) => [re, why, lowerOnly, args ? (() => args(text, re.lastIndex, ctx)) : null, names, readArgs ? ((end) => readArgs(text, end, ctx)) : null]),
   ];
   // Quoted git mention (clean text only): a match that is a whole quoted word without `$` is read only up to its closing quote.
   let clean = null;
@@ -471,6 +641,18 @@ function gitScan(text, ps) {
         if (lowerOnly && !lower) continue;
         re.lastIndex = pos;
         if (re.test(text) && (!ahead || ahead(pos))) return why;
+      }
+      // Read pass: the same rules on the read words (the subcommand and its arguments with quotes and escapes removed).
+      const wi = ctx.wordAt(pos);
+      if (wi >= 0 && words.ok[wi] && words.ends[wi] <= limit) {
+        const val = words.values[wi];
+        const lval = val.toLowerCase();
+        const we = words.ends[wi];
+        const rend = we < n && isSpace(text[we]) ? we + 1 : we;
+        for (const [, why, lowerOnly, , names, readArgs] of rules) {
+          if (!readArgs || (lowerOnly && !lower)) continue;
+          if (names.includes(lowerOnly ? val : lval) && readArgs(rend)) return why;
+        }
       }
       const c = text[pos];
       const dash = c === '-' || ((c === '"' || c === "'") && text[pos + 1] === '-') || (!ps && c === '$' && text[pos + 1] === "'" && text[pos + 2] === '-');

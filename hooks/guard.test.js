@@ -1132,4 +1132,37 @@ scanTimed('#81 while-read pipes repeated, ending in a root carry', 'ls build | w
   asks88('Bash', ['git push origin feature \\-\\-force'], FP88);
   asks88(PS88, ['git reset --`hard', 'git re`set --hard'], 'reset');
   asks88(PS88, ['git push origin feature --for`ce'], FP88);
+  // AC2 / AC3 / AC4: the other git rules read partly quoted and escaped words too
+  for (const tool of ['Bash', PS88]) {
+    asks88(tool, ['git clean -"f"', "git clean src -'fd'"], UT88);
+    asks88(tool, ['git checkout main a.js -"f"', 'git switch --"discard-changes" main', 'git restore --staged --"worktree" a.js', 'git "checkout" .'], LC88);
+    asks88(tool, ['git branch -"D" x'], 'branch');
+    asks88(tool, ['git stash dr"op"', "git st'ash' clear"], 'stash');
+  }
+  asks88('Bash', ['git clean "-"f', "git clean $'-f'", 'git clean -\\f'], UT88);
+  asks88('Bash', ['git branch -\\D x'], 'branch');
+  asks88('Bash', ["git stash $'drop'"], 'stash');
+  asks88('Bash', ['git checkout \\.', "git checkout .''"], LC88);
+  asks88(PS88, ['git switch --`discard-changes main', 'git checkout `.', 'git checkout main <# n #> a.js -f'], LC88);
+  // AC7: quoted and escaped spellings of safe options stay without a decision
+  for (const tool of ['Bash', PS88]) {
+    table('allow', [
+      'git push --"force-with-lease" origin feature', 'git push origin fe"ature"', 'git clean -"n" src', 'git reset --"soft" HEAD~1', 'git branch -"d" x',
+      'git stash p"op"', 'git checkout m"ain"', "git switch m'ain'",
+    ], tool);
+  }
+  table('allow', ['git clean -\\n src', "git reset $'--soft' HEAD~1"]);
+  // AC8: forms that need a full shell parser stay without a decision (known limit: variables and numeric escapes)
+  const knownLimit88 = (tool, cmds) => { for (const c of cmds) test(`#88 known limit ${tool} no decision: ${JSON.stringify(c)}`, () => assert.strictEqual(decisionOf(run(c, tool)), 'allow')); };
+  // known limit
+  knownLimit88('Bash', ['f=f; git clean -$f', "git reset $'\\x2d-hard'", "git clean $'\\055f'"]);
+  knownLimit88(PS88, ["$f='f'; git clean -$f"]);
+  // AC9: linear on hostile input
+  for (const tool of ['Bash', PS88]) {
+    timedRun('88 push x; repeated + tail -f y', rep88('git push x; ') + 'tail -f y', 'allow', tool);
+    timedRun('88 reset -"q" repeated + --"hard"', rep88('git reset -"q" ') + '--"hard"', 'ask', tool, 'reset');
+    timedRun('88 stash p"op" repeated', rep88('git stash p"op" '), 'allow', tool);
+  }
+  timedRun('88 clean x \\; repeated + -f', rep88('git clean x \\; ') + '-f', 'ask', 'Bash', UT88);
+  timedRun('88 clean x <# n #> repeated + -f', rep88('git clean x <# n #> ') + '-f', 'ask', PS88, UT88);
 }
