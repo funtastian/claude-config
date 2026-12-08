@@ -51,6 +51,13 @@ Anthropic's AI Fluency 4Ds, applied to the user (help them do each one well) and
 - **Usage limit:** when the usage limit stops running work (agents fail with "hit your … limit · resets <time>"), resume on your own as soon as it resets. Don't wait for a "continue". Schedule a one-time wake-up just after the reset time (CronCreate or ScheduleWakeup). Then resume the stopped agents with SendMessage, since their work is saved, and carry on with the queue.
 - Outside the roles, still: UI and visual design → `frontend-design`; library or API docs → context7 before answering from memory.
 
+## GitHub repos: project, milestones, PR checks
+Every repo of mine on GitHub keeps these three; set them up when a repo is created or first touched without them:
+- **Project:** one user-owned GitHub Project per repo, named like the repo and linked to it. Every new issue is added to it (`gh project item-add`; needs the `project` token scope).
+- **Milestones:** every open issue except epics has a milestone. Milestones follow the epic's stages (e.g. M1 paper, M2 live) plus one for polish and fixes. Assign the milestone when filing the issue.
+- **PR checks:** `.github/workflows/ci.yml` runs the repo's real tests and build on `pull_request` and on push to `main` (concurrency cancel, read-only token, job timeout). Prove the commands pass locally before committing them. A new repo gets it in its bootstrap PR. Merge only when it's green.
+- Private repos on GitHub Free can't require checks (branch protection and rulesets need Pro), so CI stays advisory there and "merge only when green" is the gate. Public repos get a ruleset requiring the CI check.
+
 ## Recommend setup improvements and offer to implement them
 Whenever a skill, hook, MCP server, subagent, plugin, setting or CLAUDE.md rule would improve the task at hand, or a friction that keeps coming back (the same manual step twice, a repeated correction), recommend it:
 - One line: name, what it does, the benefit, and the rough token cost (always-on vs. only when used).
