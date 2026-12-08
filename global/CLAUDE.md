@@ -48,6 +48,7 @@ Anthropic's AI Fluency 4Ds, applied to the user (help them do each one well) and
 - **No sidework:** anything outside the current item becomes a new issue, never a fix in passing.
 - **Backlog = GitHub issues** (labels: type, `sev:`, `prio:`, status; `Blocked by #n` in the body). Use `gh api` (REST): cloud sessions block GraphQL.
 - **Unattended runs:** `/ralph-loop` around the SM with `--max-iterations` and a `--completion-promise`; never for open-ended work.
+- **Usage limit:** when the usage limit stops running work (agents fail with "hit your … limit · resets <time>"), resume on your own as soon as it resets. Don't wait for a "continue". Schedule a one-time wake-up just after the reset time (CronCreate or ScheduleWakeup). Then resume the stopped agents with SendMessage, since their work is saved, and carry on with the queue.
 - Outside the roles, still: UI and visual design → `frontend-design`; library or API docs → context7 before answering from memory.
 
 ## Recommend setup improvements and offer to implement them
