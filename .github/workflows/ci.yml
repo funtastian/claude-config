@@ -18,3 +18,5 @@ jobs:
         with:
           node-version: lts/*
       - run: node --test
+      - name: No merge-conflict markers
+        run: "! git grep -nE '^(<<<<<<<|=======|>>>>>>>)( |$)'"
