@@ -56,6 +56,7 @@ Each repo of mine on GitHub is one of three kinds; set its kind's setup when the
 - **Tooling** (claude-config): PR CI only, required on `main`. No Project, no milestones: issues and labels are its backlog.
 - **Workspace** (claude-home): none of these. Keep it a plain workspace.
 - A new repo's kind: ask once if it's not obvious, then add it to the list above.
+- **Merging:** squash only (`merge_method=squash`), one commit per PR on `main`, no merge or role/status commits. Every repo's settings allow only squash; set that on any new repo.
 
 What each piece means:
 - **Project:** one user-owned GitHub Project per repo, named like the repo and linked to it. Every new issue is added to it (`gh project item-add`; needs the `project` token scope).
