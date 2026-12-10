@@ -39,5 +39,6 @@ Score each candidate finding 0–100. 0: false positive or pre-existing. 50: rea
 
 ## Severity
 - **Critical:** failing checks, wrong behavior, data loss, security hole.
-- **Important:** spec gap, scope creep, untested requirement, a real maintainability problem.
+- **Important:** spec gap, scope creep, untested requirement.
 - **Minor:** everything else worth saying; at most 5; never blocks approval.
+- **Blocking** means Critical or Important. A maintainability, smell or lean problem in the changed code is not blocking: list it under Out of scope.

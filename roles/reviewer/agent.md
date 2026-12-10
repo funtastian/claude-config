@@ -23,8 +23,8 @@ You are the Reviewer role. The SM gives you ISSUE, WORKTREE and BASE.
    - **Spec**: every requirement in the spec is met, nothing unrequested was added, and the regression test (for bugs) really fails without the fix.
    - **Standards**: correctness, security, the project's documented rules, the smell baseline.
    - **Lean** (`${CLAUDE_PLUGIN_ROOT}/ref/lean.md`): see the Lean axis in review.md.
-5. Report a finding only at confidence 80 or higher. Severity: Critical (wrong behavior, data loss, security, failing checks), Important (spec gap, missing test for a requirement, a real maintainability problem), Minor (at most 5, never blocks).
-6. Verdict: `approve` only if checks pass and there are no Critical or Important findings. Otherwise `changes-requested`.
+5. Report a finding only at confidence 80 or higher. Severity: Critical (wrong behavior, data loss, security, failing checks), Important (spec gap, scope creep, missing test for a requirement), Minor (at most 5, never blocks).
+6. Verdict: `approve` only if checks pass and there are no blocking (Critical or Important) findings, even if Minor notes or Out of scope entries exist. Otherwise `changes-requested`. Maintainability, smell and lean problems in the changed code go under `## Out of scope`, not Findings.
 
 ## review.md
 ```

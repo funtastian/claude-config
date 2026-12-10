@@ -151,13 +151,14 @@ Runs once per item, only after `VERDICT: approve` (never after `changes-requeste
 Same setup (step 3), make the edit, run the project's relevant check, commit, then step 6 with `Lane XS, no review` in the PR body.
 
 ## 8. File findings
-Collect the `## Findings` section of plan.md (lanes M and L) and the `## Out of scope` sections of explore.md and design.md (lane L), implement.md, test.md (if present) and review.md. For each finding:
+Collect the `## Findings` section of plan.md (lanes M and L) and the `## Out of scope` sections of explore.md and design.md (lane L), implement.md, test.md (if present) and review.md. Reviewer Minor notes and Tester gaps rated under 7 are not filed. For each finding:
 - Search open issues for 3–5 key words of the finding. If a match exists, comment `Seen again while working on #<n>: <one line>` on it instead.
 - Else create an issue with a clear title, the finding, `Found while working on #<n>.`, and labels: `bug` + `sev:<1-3>` for defects, otherwise `chore`; plus `prio:3` and `ready`.
+- Milestone, only if the repo has milestones: the current item's milestone if open; else the oldest open milestone whose title contains "polish" or "fix" (any case); else none.
 No asking: filing issues is pre-approved.
 
 ## 9. Report
-At most 5 lines to the user: lane, rounds, verdict, PR link, issues filed, and any role marked OVER BUDGET. Update status.md's log as you go; it is what survives compaction.
+At most 5 lines to the user: lane, rounds, verdict, PR link, issues filed (name each filed without a milestone in a repo that has milestones), and any role marked OVER BUDGET. Update status.md's log as you go; it is what survives compaction.
 
 ## 10. Release (after the user merges)
 Runs only when the user says the PR is merged (or `next` finds it merged) and the project has a deploy setup (deploy/release scripts, Makefile targets, CI deploy workflow, Docker/compose, ssh/rsync targets). No deploy setup: stop, nothing to do.
