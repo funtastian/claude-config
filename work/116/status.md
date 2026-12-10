@@ -7,3 +7,5 @@ log:
 - 2026-12-10 ba round 2 dispatched
 - 2026-12-10 ba round 2 39K (done, 10 criteria; checkpoint passes under blanket approval, criteria encode the user's answers)
 - 2026-12-10 dev round 1 dispatched
+- 2026-12-10 dev round 1 done (tokens in notification)
+- 2026-12-10 tester dispatched
