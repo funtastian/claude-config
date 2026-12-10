@@ -2,3 +2,8 @@
 worktree: C:\Users\Kontrabastian\Documents\projects\claude-config\.claude\worktrees\116-findings-to-issues
 log:
 - 2026-12-10 ba round 1 dispatched
+- 2026-12-10 ba round 1 41K (questions)
+- 2026-12-10 user: yes to all recommendations (1a, 2b, 3a, 4 findings+retro only)
+- 2026-12-10 ba round 2 dispatched
+- 2026-12-10 ba round 2 39K (done, 10 criteria; checkpoint passes under blanket approval, criteria encode the user's answers)
+- 2026-12-10 dev round 1 dispatched
