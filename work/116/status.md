@@ -9,3 +9,6 @@ log:
 - 2026-12-10 dev round 1 dispatched
 - 2026-12-10 dev round 1 done (tokens in notification)
 - 2026-12-10 tester dispatched
+- 2026-12-10 dev round 1 33K
+- 2026-12-10 tester round 1 25K (pass, 8/10 covered, 2 gaps rated 3)
+- 2026-12-10 reviewer round 1 dispatched
