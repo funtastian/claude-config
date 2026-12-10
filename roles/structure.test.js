@@ -424,3 +424,19 @@ test('SM skill says next skips human-step in unattended runs only (#98)', () => 
   const sm = fs.readFileSync(path.join(root, 'sm', 'skills', 'sm', 'SKILL.md'), 'utf8');
   assert.match(sm, /`human-step`[^)]*unattended only/);
 });
+
+test('findings become issues, not fix rounds (#116)', () => {
+  const rev = read('reviewer/agent.md');
+  assert.match(rev, /no blocking \(Critical or Important\) findings, even if Minor notes/);
+  assert.match(rev, /Maintainability, smell and lean problems in the changed code go under `## Out of scope`/);
+  assert.match(read('reviewer/ref/review.md'), /not blocking: list it under Out of scope/);
+  const dev = read('dev/agent.md');
+  assert.match(dev, /leave Minor notes and Tester gaps rated under 7 unfixed/);
+  assert.doesNotMatch(dev, /Minor only if trivial/);
+  const sm = read('sm/skills/sm/SKILL.md');
+  const s8 = sm.slice(sm.indexOf('## 8. File findings'), sm.indexOf('## 9. Report'));
+  assert.match(s8, /Minor notes and Tester gaps rated under 7 are not filed/);
+  assert.match(s8, /current item's milestone if open; else the oldest open milestone whose title contains "polish" or "fix"/);
+  assert.match(sm.slice(sm.indexOf('## 9. Report'), sm.indexOf('## 10.')), /filed without a milestone/);
+  assert.match(sm.slice(sm.indexOf('## 11.')), /through step 8/);
+});
