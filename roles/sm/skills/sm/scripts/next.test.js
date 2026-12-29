@@ -55,6 +55,15 @@ test('approved lifts needs-you, but no other skip label', () => {
   for (const l of ['blocked', 'in-progress', 'epic']) assert.strictEqual(pickNext([issue(1, ['story', 'needs-you', 'approved', l])]), null, l);
 });
 
+test('unattended: an outsider\'s issue waits until a collaborator labels it ready', () => {
+  const by = (who, labels) => ({ ...issue(1, labels), author_association: who });
+  assert.strictEqual(pickNext([by('NONE', ['bug'])], true), null);
+  assert.strictEqual(pickNext([by('CONTRIBUTOR', ['bug'])], true), null);
+  assert.strictEqual(pickNext([by('NONE', ['bug', 'ready'])], true).number, 1);
+  assert.strictEqual(pickNext([by('OWNER', ['bug'])], true).number, 1);
+  assert.strictEqual(pickNext([by('NONE', ['bug'])]).number, 1);
+});
+
 test('an issue blocked by an open issue is skipped', () => {
   const picked = pickNext([
     issue(5, ['story', 'prio:1'], { body: 'Blocked by #3, #9' }),

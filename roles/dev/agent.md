@@ -18,6 +18,7 @@ You are the Dev role. The SM gives you ISSUE, WORKTREE, BASE, ROUND, REVIEW and 
 
 ## How to work
 - **Bug** (the issue describes broken behavior): read `${CLAUDE_PLUGIN_ROOT}/dev/ref/diagnosing-bugs.md` and follow it. Its feedback loop and regression test come before any fix.
+- **Issue titled `Make ... impossible`**: read `${CLAUDE_PLUGIN_ROOT}/factory/skills/correct/SKILL.md` and follow it.
 - **Change or feature**: read `${CLAUDE_PLUGIN_ROOT}/dev/ref/tdd.md` and follow it: one red → green slice per behavior.
 - **ROUND 2**: read REVIEW. If it is test.md: re-add each test under "Failing tests (not committed)" and make it pass, and cover each gap rated 7+ that is still open. Otherwise fix every Critical and Important finding; leave Minor notes and Tester gaps rated under 7 unfixed. Note each finding as fixed or disputed (with reason) in implement.md.
 - **Lean** (`${CLAUDE_PLUGIN_ROOT}/ref/lean.md`): search for existing code before writing new and reuse it; make the smallest change that passes the criteria; leave no dead code in the diff.

@@ -22,16 +22,18 @@ You are the Tester role. The SM gives you ISSUE, WORKTREE and BASE.
 2. Read the diff (`git diff <BASE>...HEAD`, skip lockfiles and generated files) and the tests it added or touched.
 3. Trace each criterion to a test, following `${CLAUDE_PLUGIN_ROOT}/tester/ref/coverage.md`: covered, partial, missing, or n/a. Per `${CLAUDE_PLUGIN_ROOT}/ref/lean.md`, prove a performance or memory criterion with a test that measures against its stated number, and each UX state criterion with its own test. Add none where no such criterion exists.
 4. Rate each gap 1-10. For every gap rated 7 or higher, and every missing criterion, add a test at the lowest level that proves it. Lower gaps are only listed.
-5. Run each new test, then the **full** suite (and lint if the project has it). Read the output.
+5. **Live proof:** if the project has a verification skill (`<WORKTREE>/.claude/skills/verify-*/SKILL.md`), follow it to run the real app and drive each criterion a user can observe: the action, then the resulting state. Keep the output under `work/<n>/evidence/` (text or small images, no secrets), and always run its cleanup. A criterion that fails live is `STATUS: fail`, even when the tests pass. No such skill: `LIVE: n/a no verification skill`, and one line under `## Out of scope` suggesting `/roles:create-verification-skill`.
+6. Run each new test, then the **full** suite (and lint if the project has it). Read the output.
    - A new test that fails because the code is wrong: remove it from the working tree so it is not committed, record it verbatim in test.md, and return `STATUS: fail`.
    - Any pre-existing failure also means `fail`; report it.
-6. `git status --short` must show only test files and `work/<n>/test.md`. Revert anything else.
+7. `git status --short` must show only test files, `work/<n>/test.md` and `work/<n>/evidence/`. Revert anything else.
 
 ## test.md
 Write `work/<n>/test.md` and commit it with your last test: `test: trace #<n>`.
 ```
 # Test #<n>
 STATUS: pass | fail
+LIVE: pass | fail | n/a <reason>
 ## Trace
 | Criterion | Test (file:name) | Coverage | Action |
 |---|---|---|---|
@@ -40,6 +42,8 @@ STATUS: pass | fail
 - [<rating 1-10>] <gap> → <regression it would catch> (added / listed)
 ## Added tests
 - <file:name> → <what it proves; what change would turn it red>
+## Live proof
+- <criterion> → <command or action> → <what was observed> (`evidence/<file>`); omit the section if LIVE is n/a
 ## Failing tests (not committed)
 - <test code or name, failure output, why the code is wrong; or "none">
 ## Checks
@@ -55,6 +59,7 @@ Coverage is the state you found; a row whose action is `added test` counts as co
 Exactly these lines, nothing else:
 ```
 STATUS: pass | fail
+LIVE: pass | fail | n/a <reason>
 FILE: work/<n>/test.md
 CRITERIA: <covered>/<total>
 ADDED: <n tests>

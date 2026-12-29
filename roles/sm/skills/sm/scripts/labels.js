@@ -17,7 +17,11 @@ const STANDARD = [
   { name: 'in-progress', color: 'fbca04', description: 'A role is working on it' },
   { name: 'blocked', color: '000000', description: 'Cannot proceed' },
   { name: 'needs-you', color: 'ff7619', description: 'Waiting for the user' },
-  { name: 'approved', color: '0e8a16', description: 'Set by the user only: plan accepted, go ahead' },
+  { name: 'approved', color: '0e8a16', description: 'Set by the user only: go with the recommendations' },
+  { name: 'triage:needs-you', color: 'ff7619', description: 'PR: read it, then merge or close it' },
+  { name: 'triage:needs-fix', color: 'd73a4a', description: 'PR: CI failed or merge conflict' },
+  { name: 'triage:waiting', color: 'ededed', description: 'PR: draft, or CI is running' },
+  { name: 'triage:auto-merge', color: '0e8a16', description: 'PR: low risk, the merge gate decides' },
   { name: 'epic', color: 'ededed', description: 'Tracker, not a work item' },
   { name: 'human-step', color: 'bfd4f2', description: 'Has a step only the user can do; unattended runs skip it' },
 ];

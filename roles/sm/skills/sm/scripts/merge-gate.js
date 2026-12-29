@@ -1,13 +1,16 @@
 #!/usr/bin/env node
 // Usage: node merge-gate.js <owner/repo> <pr> <issue> <lane: XS|S|M|L> [--dry-run]
 // Squash-merges the PR only when every check below passes. Prints exactly one line:
-//   MERGED <sha> | WOULD MERGE <sha> (dry run) | HOLD <reason>; <reason> | PENDING <reason> (run it again)
-// Opt-in per repo: `.factory.json` on the default branch with {"autoMerge": true, "hold": [{"name": "...", "paths": ["dir/", "file"]}]}.
+//   MERGED <sha> | HOLD <reason>; <reason> | PENDING <reason> (run it again) | with --dry-run: WOULD MERGE <sha>, WOULD UPDATE <reason>
+// If the default branch got code since the PR's CI ran, it first merges that into the PR branch and waits for a fresh CI run.
+// Opt-in per repo: `.factory.json` on the default branch with {"autoMerge": true, "liveProof": false, "hold": [{"name": "...", "paths": ["dir/", "file"]}]}.
 // It is read from the default branch, so a PR cannot loosen its own gate. Anything unreadable or unclear holds. gh api (REST) only.
 const { execFileSync } = require('node:child_process');
 
 const MAX_FILES = 3000; // GitHub lists at most this many files per PR
+const COMPARE_MAX = 300; // and at most this many per comparison
 const XS_MAX_LINES = 10;
+const MAX_UPDATES = 2; // branch updates per run
 const POLL_MS = 20000;
 const WAIT_MS = 8 * 60 * 1000; // below the 10-minute limit of one shell call
 
@@ -27,7 +30,17 @@ const DATA_TEXT = /\b(drop|alter)\s+(table|column|database|schema|index)\b|\btru
 const isRecord = (p) => p.startsWith('work/');
 const isText = (p) => /\.(md|markdown|txt|rst|adoc)$/i.test(p);
 const isTest = (p) => /(^|\/)(tests?|__tests__|spec|fixtures)\/|(^|\/)test_[^/]+$|[._-](test|spec)\.[^./]+$|(^|\/)conftest\.py$/i.test(p);
-const changedLines = (patch) => patch.split('\n').filter((l) => /^[+-]/.test(l)).map((l) => l.slice(1)).join('\n');
+const signedLines = (patch) => patch.split('\n').filter((l) => /^[+-]/.test(l));
+const changedLines = (patch) => signedLines(patch).map((l) => l.slice(1)).join('\n');
+
+// The first file whose change differs between two diffs, or null. Line numbers and context may move; the changed lines may not.
+// So a review survives merging the default branch into the PR, but not one edited line.
+function patchDiffers(reviewed, now, ignore) {
+  const key = (f) => (f.patch === undefined ? `${f.status} ${f.sha}` : signedLines(f.patch).join('\n'));
+  const index = (files) => new Map(files.filter((f) => !ignore(f.filename)).map((f) => [f.filename, key(f)]));
+  const a = index(reviewed), b = index(now);
+  return [...new Set([...a.keys(), ...b.keys()])].find((n) => a.get(n) !== b.get(n)) || null;
+}
 
 function inPaths(file, paths) {
   return paths.some((p) => (p.endsWith('/') ? file.startsWith(p) : file === p));
@@ -65,7 +78,7 @@ function parseConfig(text) {
   const ok = Array.isArray(hold) && hold.every((h) => h && typeof h.name === 'string' && Array.isArray(h.paths) && h.paths.length > 0
     && h.paths.every((p) => typeof p === 'string' && p && !/[*?]/.test(p)));
   if (!ok) throw new Error('"hold" must be a list of {name, paths} (paths: "dir/" or an exact file, no wildcards)');
-  return { autoMerge: c.autoMerge === true, hold };
+  return { autoMerge: c.autoMerge === true, liveProof: c.liveProof === true, hold };
 }
 
 // 'pass' | 'pending' | 'fail' for the check runs plus the commit status of one commit.
@@ -79,7 +92,7 @@ function ciState(runs, status) {
 const defaultGh = (args) => execFileSync('gh', args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
 const defaultSleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
-function evaluate(repo, pr, issue, lane, gh) {
+function reader(repo, gh) {
   const get = (p) => JSON.parse(gh(['api', p]));
   const list = (p) => JSON.parse(gh(['api', '--paginate', '--slurp', p])).flat();
   const file = (path, ref) => {
@@ -93,7 +106,11 @@ function evaluate(repo, pr, issue, lane, gh) {
   const ci = (sha) => ciState(
     JSON.parse(gh(['api', '--paginate', '--slurp', `repos/${repo}/commits/${sha}/check-runs?per_page=100`])).flatMap((p) => p.check_runs),
     get(`repos/${repo}/commits/${sha}/status`));
+  return { get, list, file, ci };
+}
 
+function evaluate(repo, pr, issue, lane, gh) {
+  const { get, list, file, ci } = reader(repo, gh);
   const base = get(`repos/${repo}`).default_branch;
   const baseSha = get(`repos/${repo}/commits/${base}`).sha;
   const raw = file('.factory.json', baseSha);
@@ -124,24 +141,33 @@ function evaluate(repo, pr, issue, lane, gh) {
     if (!verdict || verdict[1] !== 'approve') hold.push('no approving review');
     else {
       const [last] = get(`repos/${repo}/commits?path=${work}/review.md&sha=${sha}&per_page=1`);
-      const after = last.sha === sha ? [] : get(`repos/${repo}/compare/${last.sha}...${sha}`).files;
-      // Only files the PR itself changes count: merging the default branch into the item branch brings in others, already on it.
-      const own = new Set(files.map((f) => f.filename));
-      const late = after.find((f) => own.has(f.filename) && !f.filename.startsWith(`${work}/`) && f.filename !== 'CONTEXT.md');
-      if (after.length >= 300) hold.push('too many changes after the review to check'); // GitHub's limit for a comparison
-      if (late) hold.push(`changed after the review (${late.filename})`);
+      if (last.sha !== sha) {
+        const reviewed = get(`repos/${repo}/compare/${baseSha}...${last.sha}`).files;
+        const late = patchDiffers(reviewed, files, (n) => n.startsWith(`${work}/`) || n === 'CONTEXT.md');
+        if (reviewed.length >= COMPARE_MAX) hold.push('too many files to compare with the review');
+        else if (late) hold.push(`changed after the review (${late})`);
+      }
     }
   }
   if (lane === 'M' || lane === 'L') {
-    const status = (file(`${work}/test.md`, sha) || '').match(/^STATUS:\s*(\S+)\s*$/m);
+    const report = file(`${work}/test.md`, sha) || '';
+    const status = report.match(/^STATUS:\s*(\S+)\s*$/m);
     if (!status || status[1] !== 'pass') hold.push('no passing test.md');
-    if (!/plan approved by user/.test(file(`${work}/status.md`, sha) || '')) hold.push('no plan approval in status.md');
+    if (config.liveProof && !/^LIVE:\s*(pass\s*$|n\/a\s+\S)/m.test(report)) hold.push('no proof from the running app in test.md');
   } else if (files.some((f) => f.filename === `${work}/plan.md`)) hold.push(`has a plan but was run as lane ${lane}`);
 
   const own = ci(sha);
   if (own === 'fail') hold.push('CI failed');
   if (ci(baseSha) === 'fail') hold.push(`CI is red on ${base}`);
   if (hold.length) return { hold, sha };
+
+  // CI passed against the default branch as it was then. Code that landed since was never tested together with this PR.
+  const { behind_by: behind, merge_base_commit: fork } = get(`repos/${repo}/compare/${baseSha}...${sha}`);
+  if (behind > 0) {
+    const landed = get(`repos/${repo}/compare/${fork.sha}...${baseSha}`).files;
+    const code = landed.find((f) => !isRecord(f.filename) && !isText(f.filename));
+    if (code || landed.length >= COMPARE_MAX) return { stale: `${base} has moved (${code ? code.filename : 'many files'})`, sha };
+  }
   if (own === 'pending') return { pending: 'CI is still running', sha };
   if (own === 'none') return { pending: 'no CI result yet', sha };
   if (p.mergeable !== true) return { pending: 'GitHub is still checking for conflicts', sha };
@@ -156,10 +182,17 @@ function run(argv, { gh = defaultGh, sleep = defaultSleep, now = Date.now } = {}
   }
   const end = now() + WAIT_MS;
   let r = evaluate(repo, pr, issue, lane, gh);
-  while (r.pending && !dry && now() + POLL_MS < end) {
+  let updates = 0, updated = null;
+  while ((r.pending || r.stale) && !dry && now() + POLL_MS < end) {
+    if (r.stale && r.sha !== updated) { // the same sha again: GitHub is still working on the update
+      if (updates++ === MAX_UPDATES) return `PENDING ${r.stale}, again and again`;
+      gh(['api', '-X', 'PUT', `repos/${repo}/pulls/${pr}/update-branch`, '-f', `expected_head_sha=${r.sha}`]);
+      updated = r.sha;
+    }
     sleep(POLL_MS);
     r = evaluate(repo, pr, issue, lane, gh);
   }
+  if (r.stale) return dry ? `WOULD UPDATE ${r.stale}` : `PENDING ${r.stale}`;
   if (r.hold) return `HOLD ${r.hold.join('; ')}`;
   if (r.pending) return `PENDING ${r.pending}`;
   if (dry) return `WOULD MERGE ${r.sha}`;
@@ -169,7 +202,7 @@ function run(argv, { gh = defaultGh, sleep = defaultSleep, now = Date.now } = {}
   return `MERGED ${m.sha}`;
 }
 
-module.exports = { holds, parseConfig, ciState, run };
+module.exports = { holds, parseConfig, ciState, reader, run };
 
 if (require.main === module) {
   try {

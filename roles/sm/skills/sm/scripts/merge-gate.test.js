@@ -15,7 +15,6 @@ function fake(o = {}) {
     '.factory.json@base': '{"autoMerge": true, "hold": [{"name": "orders and risk limits", "paths": ["bot/risk.py", "bot/orders/"]}]}',
     'work/5/review.md@head': '# Review\nVERDICT: approve\n',
     'work/5/test.md@head': '# Test\nSTATUS: pass\n',
-    'work/5/status.md@head': 'log:\n- 2026-01-01 plan approved by user\n',
     ...o.docs,
   };
   const files = o.files || [f('bot/view.py')];
@@ -23,20 +22,24 @@ function fake(o = {}) {
     state: 'open', draft: false, mergeable: true, changed_files: files.length,
     head: { sha: 'head', repo: { full_name: 'o/r' } }, base: { ref: 'main', repo: { full_name: 'o/r' } }, ...o.pull,
   };
+  let updates = 0;
   const headCi = [...(o.ci || [green])];
   const gh = (args) => {
     calls.push(args.join(' '));
     const p = args.find((a) => a.startsWith('repos/'));
+    if (p.endsWith('/update-branch')) { updates++; return '{}'; }
     if (args.includes('PUT')) return JSON.stringify(o.merge || { merged: true, sha: 'merged1' });
     if (p === 'repos/o/r') return JSON.stringify({ default_branch: 'main' });
     if (p === 'repos/o/r/commits/main') return JSON.stringify({ sha: 'base' });
-    if (p === 'repos/o/r/pulls/7') return JSON.stringify(pull);
+    if (p === 'repos/o/r/pulls/7') return JSON.stringify({ ...pull, head: { ...pull.head, sha: pull.head.sha } });
     if (p.startsWith('repos/o/r/pulls/7/files')) return JSON.stringify([files]);
     if (p.includes('/commits/head/check-runs')) return JSON.stringify([headCi.length > 1 ? headCi.shift() : headCi[0]]);
     if (p.includes('/commits/base/check-runs')) return JSON.stringify([o.baseCi || green]);
     if (p.endsWith('/status')) return JSON.stringify({ state: 'pending', total_count: 0 });
     if (p.includes('/commits?path=')) return JSON.stringify([{ sha: o.reviewSha || 'head' }]);
-    if (p.includes('/compare/')) return JSON.stringify({ files: o.after || [] });
+    if (p.endsWith('/compare/base...old')) return JSON.stringify({ files: o.reviewed || files });
+    if (p.endsWith('/compare/base...head')) return JSON.stringify({ behind_by: o.landed && updates < (o.needs || 1) ? 1 : 0, merge_base_commit: { sha: 'fork' } });
+    if (p.endsWith('/compare/fork...base')) return JSON.stringify({ files: o.landed });
     const m = p.match(/contents\/(.+)\?ref=(.+)$/);
     if (m) {
       const text = docs[`${m[1]}@${m[2]}`];
@@ -47,7 +50,7 @@ function fake(o = {}) {
   };
   let t = 0;
   const go = (lane = 'M', ...rest) => run(['o/r', '7', '5', lane, ...rest], { gh, now: () => t, sleep: (ms) => { t += ms; } });
-  return { go, calls, merged: () => calls.some((c) => c.includes('PUT')) };
+  return { go, calls, updates: () => updates, merged: () => calls.some((c) => c.includes('/merge ')) };
 }
 const held = (o, re, lane) => {
   const g = fake(o);
@@ -58,7 +61,7 @@ const held = (o, re, lane) => {
 test('a low-risk, reviewed, green PR is squash-merged at the checked sha', () => {
   const g = fake();
   assert.strictEqual(g.go(), 'MERGED merged1');
-  const put = g.calls.find((c) => c.includes('PUT'));
+  const put = g.calls.find((c) => c.includes('/merge '));
   assert.match(put, /pulls\/7\/merge/);
   assert.match(put, /merge_method=squash/);
   assert.match(put, /sha=head/);
@@ -92,9 +95,9 @@ for (const [name, o, re, lane] of [
   ['no review', { docs: { 'work/5/review.md@head': null } }, /no approving review/],
   ['review asks for changes', { docs: { 'work/5/review.md@head': 'VERDICT: changes-requested\n' } }, /no approving review/],
   ['the unfilled verdict template', { docs: { 'work/5/review.md@head': 'VERDICT: approve | changes-requested\n' } }, /no approving review/],
-  ['code changed after the review', { reviewSha: 'old', after: [f('bot/view.py')] }, /changed after the review \(bot\/view\.py\)/],
+  ['code changed after the review', { reviewSha: 'old', reviewed: [f('bot/view.py', 'x = 2')] }, /changed after the review \(bot\/view\.py\)/],
   ['no passing test.md in lane M', { docs: { 'work/5/test.md@head': 'STATUS: fail\n' } }, /no passing test\.md/],
-  ['no plan approval in lane L', { docs: { 'work/5/status.md@head': 'log:\n' } }, /no plan approval/, 'L'],
+  ['a file dropped after the review', { reviewSha: 'old', reviewed: [f('bot/view.py'), f('bot/gone.py')] }, /changed after the review \(bot\/gone\.py\)/],
   ['a planned item run as lane S', { files: [f('bot/view.py'), f('work/5/plan.md')] }, /has a plan but was run as lane S/, 'S'],
   ['a large lane XS edit', { files: [f('bot/view.py', 'x', { changes: 11 })] }, /11 changed lines without a review/, 'XS'],
   ['a merge conflict', { pull: { mergeable: false } }, /merge conflict/],
@@ -106,16 +109,48 @@ for (const [name, o, re, lane] of [
 ]) test(`holds: ${name}`, () => held(o, re, lane));
 
 test('knowledge and record files may follow the review', () => {
-  assert.strictEqual(fake({ reviewSha: 'old', after: [f('CONTEXT.md'), f('work/5/status.md')] }).go(), 'MERGED merged1');
+  assert.strictEqual(fake({ reviewSha: 'old', reviewed: [f('bot/view.py')], files: [f('bot/view.py'), f('CONTEXT.md'), f('work/5/status.md')] }).go(), 'MERGED merged1');
 });
 
-test('files that came in by merging the default branch do not count as unreviewed', () => {
-  assert.strictEqual(fake({ reviewSha: 'old', after: [f('bot/other.py')] }).go(), 'MERGED merged1');
-  held({ reviewSha: 'old', after: Array.from({ length: 300 }, (_, i) => f(`m${i}.py`)) }, /too many changes after the review/);
+test('a review survives moved lines, not edited ones', () => {
+  const at = (n, line = 'x = 1') => f('bot/view.py', '', { patch: `@@ -${n} +${n} @@\n context ${n}\n+${line}` });
+  assert.strictEqual(fake({ reviewSha: 'old', reviewed: [at(1)], files: [at(90)] }).go(), 'MERGED merged1');
+  held({ reviewSha: 'old', reviewed: [at(1)], files: [at(1, 'x = 3')] }, /changed after the review/);
+  held({ reviewSha: 'old', reviewed: Array.from({ length: 300 }, (_, i) => f(`m${i}.py`)) }, /too many files to compare/);
+});
+
+test('code landed on the default branch: the PR is updated once and merged after a fresh CI run', () => {
+  const g = fake({ landed: [f('bot/other.py')] });
+  assert.strictEqual(g.go(), 'MERGED merged1');
+  assert.strictEqual(g.updates(), 1);
+  assert.match(g.calls.find((c) => c.includes('update-branch')), /expected_head_sha=head/);
+});
+
+test('docs or work records landing on the default branch need no update', () => {
+  const g = fake({ landed: [f('README.md'), f('work/9/plan.md')] });
+  assert.strictEqual(g.go(), 'MERGED merged1');
+  assert.strictEqual(g.updates(), 0);
+});
+
+test('a branch that never catches up is not merged, and a held PR is not updated', () => {
+  const g = fake({ landed: [f('bot/other.py')], needs: 99 });
+  assert.match(g.go(), /^PENDING main has moved/);
+  assert.ok(!g.merged());
+  assert.strictEqual(fake({ landed: [f('bot/other.py')] }).go('M', '--dry-run'), 'WOULD UPDATE main has moved (bot/other.py)');
+  const h = fake({ landed: [f('bot/other.py')], files: [f('package.json')] });
+  assert.match(h.go(), /^HOLD dependencies/);
+  assert.strictEqual(h.updates(), 0);
+});
+
+test('liveProof: lanes M and L need proof from the running app, or a stated reason why not', () => {
+  const o = (live) => ({ docs: { '.factory.json@base': '{"autoMerge": true, "liveProof": true}', 'work/5/test.md@head': `STATUS: pass\n${live}\n` } });
+  assert.strictEqual(fake(o('LIVE: pass')).go(), 'MERGED merged1');
+  assert.strictEqual(fake(o('LIVE: n/a only a test changed')).go(), 'MERGED merged1');
+  for (const bad of ['', 'LIVE: fail', 'LIVE: n/a', 'LIVE: pass | fail | n/a <reason>']) held(o(bad), /no proof from the running app/);
 });
 
 test('lanes S and XS need no plan or test.md', () => {
-  const docs = { 'work/5/test.md@head': null, 'work/5/status.md@head': null };
+  const docs = { 'work/5/test.md@head': null };
   assert.strictEqual(fake({ docs }).go('S'), 'MERGED merged1');
   assert.strictEqual(fake({ docs: { ...docs, 'work/5/review.md@head': null } }).go('XS'), 'MERGED merged1');
 });

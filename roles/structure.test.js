@@ -109,7 +109,7 @@ test('architect frontmatter, template and return block', () => {
 
 test('SM lane L runs Explorer and Architect, hands back to BA once, no bridge', () => {
   const sm = fs.readFileSync(path.join(root, 'sm', 'skills', 'sm', 'SKILL.md'), 'utf8');
-  assert.ok(sm.includes('BA → checkpoint → Explorer → Architect → Dev → Tester → Reviewer'));
+  assert.ok(sm.includes('BA → Explorer → Architect → Dev → Tester → Reviewer'));
   for (const w of ['roles:explorer', 'roles:architect', 'explore.md', 'design.md']) assert.ok(sm.includes(w), w);
   assert.ok(!/bridge/i.test(sm), 'no bridge wording');
 });
@@ -137,7 +137,6 @@ test('SM unattended runs: every ask point parks with a comment, attended asks st
   // each ask point from the plan's Scope states its unattended outcome on its own line
   const points = [
     /MODE: discovery`.*Unattended: park, comment the options/,
-    /STATUS: done`: checkpoint.*Unattended: park, comment the criteria and the decisions/,
     /A second handback: park, comment the conflict/,
     /still not n\/n: park, comment/,
     /STATUS: blocked` with questions.*Unattended: park, comment the questions/,
@@ -146,8 +145,6 @@ test('SM unattended runs: every ask point parks with a comment, attended asks st
     /changes-requested` in round 2: park, comment the open findings/,
   ];
   for (const re of points) assert.match(sm, re);
-  // attended behavior kept: the user is still asked in chat
-  assert.match(sm, /wait for their yes/);
   // AC5 summary format and promise
   assert.match(sm, /Opened PRs \(still open, merge them yourself\)/);
   assert.match(sm, /Parked, needs you:/);
@@ -366,20 +363,45 @@ test('SM knowledge step: no question after changes-requested, parked, or when no
   assert.match(sec, /Create the file if missing/);
 });
 
-test('one plan gate: decisions sit in the plan, no question round, approval comes from the user only', () => {
+test('no plan gate: the BA decides, the SM shows the decisions and goes on, approved is set by the user only', () => {
   const ba = read('ba/agent.md') + read('ba/ref/clarify.md') + read('ba/ref/plan-template.md');
-  assert.doesNotMatch(ba, /STATUS: questions/);
-  assert.match(ba, /## Decisions for you/);
-  assert.match(ba, /the criteria assume that recommendation/);
+  assert.doesNotMatch(ba, /STATUS: questions|Decisions for you/);
+  assert.match(ba, /## Decided for you/);
+  assert.match(ba, /easiest to undo/);
   const sm = read('sm/skills/sm/SKILL.md');
-  assert.doesNotMatch(sm, /STATUS: questions/);
+  assert.doesNotMatch(sm, /STATUS: questions|checkpoint|plan approved by user/);
   const sec = sm.slice(sm.indexOf('## 2b. BA'), sm.indexOf('## 2c.'));
   assert.match(sec, /`work\/<n>\/plan\.md` already exists/);
+  assert.match(sec, /Never wait for a yes/);
+  assert.match(sec, /never park for a plan/);
   assert.match(sec, /Only the user sets it: never add it yourself/);
-  assert.match(sec, /plan approved by user/);
-  assert.match(sec, /the corrections are the approval/);
   assert.match(sec, /<!-- roles -->/);
+  assert.match(sm, /section `## Decided for you` with each decision/);
   assert.match(sm, /push the item branch \(never the default branch\) so another machine/);
+});
+
+test('PR triage runs on open, on hold and once per next run', () => {
+  const sm = read('sm/skills/sm/SKILL.md');
+  assert.ok(sm.split('pr-triage.js R').length - 1 >= 4);
+  assert.match(sm, /never a task: do not fix or merge a PR because of it/);
+});
+
+test('factory skills: listed, user-invoked, attributed, reachable from the roles', () => {
+  assert.ok(plugin.skills.includes('./factory/skills/'));
+  for (const n of ['create-verification-skill', 'correct', 'eval-prompt']) {
+    const file = path.join(root, 'factory', 'skills', n, 'SKILL.md');
+    const fm = frontmatter(file);
+    assert.strictEqual(fm.name, n);
+    assert.strictEqual(fm['disable-model-invocation'], 'true');
+    const t = read(`factory/skills/${n}/SKILL.md`);
+    assert.match(t, /Adapted from cursor\/plugins \(pstack/);
+    assert.ok(t.split(/\s+/).length < 900, `${n} is short`);
+    assert.ok(read('THIRD_PARTY.md').includes(`factory/skills/${n}/SKILL.md`));
+  }
+  assert.ok(fs.existsSync(path.join(root, 'licenses', 'pstack.MIT.txt')));
+  assert.match(read('tester/agent.md'), /\.claude\/skills\/verify-\*\/SKILL\.md/);
+  assert.match(read('dev/agent.md'), /Make \.\.\. impossible.*factory\/skills\/correct\/SKILL\.md/);
+  assert.match(read('sm/skills/sm/SKILL.md'), /Make <mistake> impossible/);
 });
 
 test('merge gate: the script decides, every outcome is handled, held categories are listed', () => {
