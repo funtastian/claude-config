@@ -20,7 +20,7 @@ Use `gh api` for everything. Cloud sessions block GitHub's GraphQL API, which `g
 - new issue: `gh api repos/R/issues -f title=<t> -F body=@<file> -f "labels[]=<a>" -f "labels[]=<b>"`
 - search: `gh api -X GET search/issues -f q="repo:R is:issue is:open <words>"`
 - PR: `gh api repos/R/pulls -f title=<t> -f head=<branch> -f base=<default> -F body=@<file>`; by branch: `gh api "repos/R/pulls?head=<owner>:<branch>&state=all"`
-Write bodies to a file in `work/<n>/` first, not inline. End every issue comment with the line `<!-- roles -->` (see 2b).
+Write bodies to a file in `work/<n>/` first, not inline. Put the line `<!-- roles -->` in every issue comment (see 2b).
 
 ## Unattended runs
 You are unattended when the argument is `next unattended`, or the prompt came from a ralph-loop (it re-feeds `/roles:sm next unattended`). Otherwise you are attended and ask the user as written below. Unattended, nobody answers: never ask, never wait, never merge except through the merge gate (step 6b).
@@ -74,7 +74,7 @@ State it in one line with the reason; the user may override, so don't wait for a
 
 **Resume:** if `work/<n>/plan.md` already exists (also look for the branch on origin: step 3), skip the BA and go to the next step that status.md does not log.
 - **`approved` label** on a parked item = the user's yes to every recommendation in the park comment. Only the user sets it: never add it yourself, never suggest you did. If the item already has an open PR, the label changes nothing: remove it and leave the merge to the user.
-- The user's own words count more than the label: they are the comments after the latest park comment, except yours. Every comment you post on an issue ends with the line `<!-- roles -->`, because you post under the user's account. Pass them as ANSWERS. An item parked under older rules has no plan.md: run the BA with the owner's reply as ANSWERS (none: it decides on its recommendations).
+- The user's own words count more than the label: they are the comments after the latest park comment, except yours. Every comment you post on an issue contains the line `<!-- roles -->`, because you post under the user's account. Pass them as ANSWERS. An item parked under older rules has no plan.md: run the BA with the owner's reply as ANSWERS (none: it decides on its recommendations).
 - Then remove `approved` and `needs-you`, add `in-progress`, and continue.
 
 Spawn `roles:ba` with:

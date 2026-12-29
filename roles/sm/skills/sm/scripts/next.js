@@ -30,7 +30,7 @@ function pickNext(issues, unattended = false) {
     const approved = names(i).includes('approved');
     if (names(i).some((n) => SKIP.includes(n) && !(approved && n === 'needs-you'))) return false;
     if (unattended && names(i).includes('human-step')) return false;
-    // Anyone can open an issue in a public repo; only collaborators can label it. Unattended, nobody reads it before an agent acts on it.
+    // Anyone can open an issue in a public repo; only collaborators can label it.
     if (unattended && i.author_association && !TRUSTED.includes(i.author_association) && !names(i).includes('ready')) return false;
     return !blockers(i.body).some((n) => n !== i.number && open.has(n));
   });

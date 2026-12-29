@@ -54,7 +54,7 @@ test('all open PRs: the ones for the user come first, labels and one comment are
 test('the comment is updated in place, and left alone when nothing changed', () => {
   const p = { ...pr({ labels: [{ name: 'triage:auto-merge' }] }), files: [f('a.py')] };
   const same = comment(classify({ pr: p, files: p.files, ci: 'pass', config: on }));
-  assert.deepStrictEqual((() => { const g = fake([p], [{ id: 3, body: same, author_association: 'OWNER' }]); run(['o/r', '7'], g.gh); return g.writes; })(), []);
+  assert.deepStrictEqual((() => { const g = fake([p], [{ id: 3, body: `${same}\n\n---\n_footer_`, author_association: 'OWNER' }]); run(['o/r', '7'], g.gh); return g.writes; })(), []);
   const g = fake([p], [{ id: 2, body: same, author_association: 'NONE' }, { id: 3, body: 'old <!-- roles:triage -->', author_association: 'OWNER' }]);
   run(['o/r', '7'], g.gh);
   assert.strictEqual(g.writes.length, 1);

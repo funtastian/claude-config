@@ -2,9 +2,8 @@
 // Usage: node merge-gate.js <owner/repo> <pr> <issue> <lane: XS|S|M|L> [--dry-run]
 // Squash-merges the PR only when every check below passes. Prints exactly one line:
 //   MERGED <sha> | HOLD <reason>; <reason> | PENDING <reason> (run it again) | with --dry-run: WOULD MERGE <sha>, WOULD UPDATE <reason>
-// If the default branch got code since the PR's CI ran, it first merges that into the PR branch and waits for a fresh CI run.
-// Opt-in per repo: `.factory.json` on the default branch with {"autoMerge": true, "liveProof": false, "hold": [{"name": "...", "paths": ["dir/", "file"]}]}.
-// It is read from the default branch, so a PR cannot loosen its own gate. Anything unreadable or unclear holds. gh api (REST) only.
+// Opt-in: `.factory.json` on the default branch, so a PR cannot loosen its own gate: {"autoMerge": true, "liveProof": false, "hold": [{"name": "...", "paths": ["dir/", "file"]}]}.
+// Anything unclear holds. gh api (REST) only.
 const { execFileSync } = require('node:child_process');
 
 const MAX_FILES = 3000; // GitHub lists at most this many files per PR
@@ -14,7 +13,7 @@ const MAX_UPDATES = 2; // branch updates per run
 const POLL_MS = 20000;
 const WAIT_MS = 8 * 60 * 1000; // below the 10-minute limit of one shell call
 
-// Words of a path: "src/user_auth/LoginForm.ts" -> src user auth login form ts. Whole words only, so "cryptobot" is not "crypt".
+// Whole words only: "cryptobot" must not match "crypt".
 const words = (p) => p.replace(/([a-z0-9])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
 const hasWord = (p, set) => words(p).some((w) => set.has(w));
 
@@ -33,8 +32,7 @@ const isTest = (p) => /(^|\/)(tests?|__tests__|spec|fixtures)\/|(^|\/)test_[^/]+
 const signedLines = (patch) => patch.split('\n').filter((l) => /^[+-]/.test(l));
 const changedLines = (patch) => signedLines(patch).map((l) => l.slice(1)).join('\n');
 
-// The first file whose change differs between two diffs, or null. Line numbers and context may move; the changed lines may not.
-// So a review survives merging the default branch into the PR, but not one edited line.
+// First file whose changed lines differ, or null. Context may move, so a review survives merging in the default branch.
 function patchDiffers(reviewed, now, ignore) {
   const key = (f) => (f.patch === undefined ? `${f.status} ${f.sha}` : signedLines(f.patch).join('\n'));
   const index = (files) => new Map(files.filter((f) => !ignore(f.filename)).map((f) => [f.filename, key(f)]));
@@ -46,7 +44,6 @@ function inPaths(file, paths) {
   return paths.some((p) => (p.endsWith('/') ? file.startsWith(p) : file === p));
 }
 
-// Reasons why this set of changed files needs the user; empty = low risk.
 function holds(files, extra = []) {
   const hits = new Map();
   const add = (reason, file) => { if (!hits.has(reason)) hits.set(reason, file); };
@@ -81,7 +78,6 @@ function parseConfig(text) {
   return { autoMerge: c.autoMerge === true, liveProof: c.liveProof === true, hold };
 }
 
-// 'pass' | 'pending' | 'fail' for the check runs plus the commit status of one commit.
 function ciState(runs, status) {
   if (runs.some((r) => r.status === 'completed' && !['success', 'neutral', 'skipped'].includes(r.conclusion))) return 'fail';
   if (status.total_count > 0 && ['failure', 'error'].includes(status.state)) return 'fail';
@@ -161,7 +157,7 @@ function evaluate(repo, pr, issue, lane, gh) {
   if (ci(baseSha) === 'fail') hold.push(`CI is red on ${base}`);
   if (hold.length) return { hold, sha };
 
-  // CI passed against the default branch as it was then. Code that landed since was never tested together with this PR.
+  // Code that landed after the PR's CI run was never tested together with it.
   const { behind_by: behind, merge_base_commit: fork } = get(`repos/${repo}/compare/${baseSha}...${sha}`);
   if (behind > 0) {
     const landed = get(`repos/${repo}/compare/${fork.sha}...${baseSha}`).files;

@@ -416,10 +416,10 @@ test('merge gate: the script decides, every outcome is handled, held categories 
 // #67: shared lean standard
 const leanRoles = ['ba', 'explorer', 'architect', 'dev', 'tester', 'reviewer'];
 
-test('lean standard is one short file with the four sections and the scope guard', () => {
+test('lean standard is one short file with the five sections and the scope guard', () => {
   const t = read('ref/lean.md');
   assert.ok(t.split(/\s+/).length < 1500, 'under 1,500 words');
-  for (const h of ['## Simplicity', '## Reuse', '## Performance and memory', '## UX']) assert.ok(t.includes(h), h);
+  for (const h of ['## Simplicity', '## Reuse', '## Docs', '## Performance and memory', '## UX']) assert.ok(t.includes(h), h);
   assert.match(t, /only where the issue touches/i);
   assert.match(t, /nothing beyond the acceptance criteria/i);
   assert.match(t, /loading, empty and error/i);

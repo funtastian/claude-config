@@ -1,13 +1,12 @@
 #!/usr/bin/env node
 // Usage: node pr-triage.js <owner/repo> [pr] [--dry-run]
-// Triages one open PR, or all of them: sets one `triage:` label (the next step), keeps one comment on the PR that says why and what it
-// waits for, and prints one line per PR, the ones that need the user first. Never merges, closes or edits a PR. gh api (REST) only.
+// Sets one `triage:` label and one comment per open PR; prints one line each, the user's first. Never merges or closes. gh api (REST) only.
 const { execFileSync } = require('node:child_process');
 const { holds, parseConfig, reader } = require('./merge-gate.js');
 
 const MARK = '<!-- roles:triage -->';
 const TRUSTED = ['OWNER', 'MEMBER', 'COLLABORATOR'];
-// Order of the printed list, and what each state means for the reader of the PR.
+// In print order.
 const NEXT = {
   'needs-you': 'Waits for you: read it and merge or close it.',
   'needs-fix': 'Needs a fix before anyone should review it.',
@@ -62,7 +61,8 @@ function run(argv, gh = defaultGh) {
     const body = comment(t);
     const mine = list(`repos/${repo}/issues/${n}/comments?per_page=100`).find((c) => c.body.includes(MARK) && TRUSTED.includes(c.author_association));
     if (!mine) gh(['api', `repos/${repo}/issues/${n}/comments`, '-f', `body=${body}`]);
-    else if (mine.body.replace(/\r\n/g, '\n') !== body) gh(['api', '-X', 'PATCH', `repos/${repo}/issues/comments/${mine.id}`, '-f', `body=${body}`]);
+    else if (!mine.body.replace(/\r\n/g, '\n').startsWith(body)) // GitHub apps may append a footer
+      gh(['api', '-X', 'PATCH', `repos/${repo}/issues/comments/${mine.id}`, '-f', `body=${body}`]);
   }
   const order = Object.keys(NEXT);
   rows.sort((a, b) => order.indexOf(a.next) - order.indexOf(b.next) || a.lines - b.lines);
