@@ -1,6 +1,6 @@
 ---
 name: sm
-description: Scrum Master orchestrator. Runs a GitHub issue through the role pipeline (BA, Explorer, Architect, Dev, Tester, Reviewer) in its own worktree and stops at the merge. Use when the user types /sm, says "work on #12" or "run the backlog", or asks for a feature, bug fix or multi-file change in a repo with a GitHub remote.
+description: Scrum Master orchestrator. Runs a GitHub issue through the role pipeline (BA, Explorer, Architect, Dev, Tester, Reviewer) in its own worktree, asks for one plan approval and merges low-risk PRs where the repo allows it. Use when the user types /sm, says "work on #12" or "run the backlog", or asks for a feature, bug fix or multi-file change in a repo with a GitHub remote.
 argument-hint: "#<issue> | next | next unattended"
 ---
 
@@ -20,19 +20,21 @@ Use `gh api` for everything. Cloud sessions block GitHub's GraphQL API, which `g
 - new issue: `gh api repos/R/issues -f title=<t> -F body=@<file> -f "labels[]=<a>" -f "labels[]=<b>"`
 - search: `gh api -X GET search/issues -f q="repo:R is:issue is:open <words>"`
 - PR: `gh api repos/R/pulls -f title=<t> -f head=<branch> -f base=<default> -F body=@<file>`; by branch: `gh api "repos/R/pulls?head=<owner>:<branch>&state=all"`
-Write bodies to a file in `work/<n>/` first, not inline.
+Write bodies to a file in `work/<n>/` first, not inline. End every issue comment with the line `<!-- roles -->` (see 2b).
 
 ## Unattended runs
-You are unattended when the argument is `next unattended`, or the prompt came from a ralph-loop (it re-feeds `/roles:sm next unattended`). Otherwise you are attended and ask the user as written below. Unattended, nobody answers: never ask, never wait, never merge.
+You are unattended when the argument is `next unattended`, or the prompt came from a ralph-loop (it re-feeds `/roles:sm next unattended`). Otherwise you are attended and ask the user as written below. Unattended, nobody answers: never ask, never wait, never merge except through the merge gate (step 6b).
 - **Run file**: `$(git rev-parse --git-common-dir)/unattended-run.md` (inside `.git`: shared by all worktrees, never tracked). Rule: a pass that finds it last modified more than 24 h ago deletes it first, and the pass that prints the end-of-run summary reads it, deletes it, then prints (see below), so a run lists only its own PRs and parks.
-- **Park** an item = remove `in-progress`/`ready`, add `needs-you`, comment what the user must do (the "Unattended" text at each ask point), append `#<n> <one-line reason>` to the run file, then end the pass. The next pass picks another item (`next` skips `needs-you`).
+- **Park** an item = remove `in-progress`/`ready`, add `needs-you`, comment what the user must do (the "Unattended" text at each ask point), commit `work/<n>/` (`status: #<n> parked`) and push the item branch (never the default branch) so another machine or a new cloud session can resume it, append `#<n> <one-line reason>` to the run file, then end the pass. The next pass picks another item (`next` skips `needs-you`).
 - **Foreground only**: dispatch every role with `run_in_background: false` and wait for it.
 - **Stay in the repo root**: never `cd` into a worktree; use `git -C <WT>` and absolute paths. The loop's Stop hook finds `.claude/ralph-loop.local.md` relative to the working directory, so a pass that ends inside a worktree ends the whole loop. If the working directory changed, `cd` back to the repo root before the pass ends.
-- One item per pass. After step 6, append `#<n> <PR url>` to the run file.
-- When `next` prints `BACKLOG EMPTY`: first read the run file and delete it (tool calls), then print the **end-of-run summary** followed by `<promise>BACKLOG EMPTY</promise>` as the very last text of the pass: no tool call and no text after it (the stop hook reads only the last text block). If the file is missing, both lists are `none`.
+- One item per pass. After step 6b, append `#<n> <PR url> merged`, or `#<n> <PR url> <hold reasons>` if it was held, to the run file.
+- When `next` prints `BACKLOG EMPTY`: first read the run file and delete it (tool calls), then print the **end-of-run summary** followed by `<promise>BACKLOG EMPTY</promise>` as the very last text of the pass: no tool call and no text after it (the stop hook reads only the last text block). If the file is missing, all lists are `none`.
   ```
-  Opened PRs (still open, merge them yourself):
+  Merged:
   - #<n> <PR url>
+  Opened PRs (still open, merge them yourself):
+  - #<n> <PR url> <hold reasons>
   Parked, needs you:
   - #<n> <reason>
   ```
@@ -47,7 +49,7 @@ After every role dispatch (BA, Explorer, Architect, Dev, Tester, Reviewer, inclu
 ## 0. Preconditions
 - `gh api repos/R` must work (gives `default_branch`). If it fails or there is no `origin`, dispatch `roles:po` with `MODE: bootstrap` and the project folder (unattended: add `UNATTENDED: yes`). `STATUS: blocked` with FINDINGS: show them to the user and stop (unattended: there is no item yet, so do not park or label anything: append `bootstrap: <FINDINGS>` to the run file, then end the run like `BACKLOG EMPTY`: read and delete the run file, print the end-of-run summary, then `<promise>BACKLOG EMPTY</promise>`, then the last line `blocked at bootstrap: <reason>, needs you`; notably "first push needs the user's yes" or "migration commit not pushed"); the user fixes or ignores them, then dispatch again. Otherwise continue with the new repo.
 - Labels: run `node <this skill's base directory>/scripts/labels.js R` once per run, before touching any label. It creates only the missing standard labels (type, sev, prio, status) and prints `<n> created`.
-- Argument: an issue number, a request in words (step 1a), or `next`. For `next`, run `node <this skill's base directory>/scripts/next.js R` (unattended: append `unattended`) and read only its one output line. `BACKLOG EMPTY`: report that and stop (unattended: see Unattended runs). Otherwise continue with the printed `#<n>`. It skips `blocked`, `needs-you`, `in-progress`, `epic` (trackers, not work items), `human-step` (a step only the user can do; unattended only) and issues blocked by open issues.
+- Argument: an issue number, a request in words (step 1a), or `next`. For `next`, run `node <this skill's base directory>/scripts/next.js R` (unattended: append `unattended`) and read only its one output line. `BACKLOG EMPTY`: report that and stop (unattended: see Unattended runs). Otherwise continue with the printed `#<n>`. It skips `blocked`, `needs-you` (unless the user added `approved`, see 2b), `in-progress`, `epic` (trackers, not work items), `human-step` (a step only the user can do; unattended only) and issues blocked by open issues.
 - Housekeeping: for each folder in `.claude/worktrees/`, if its branch's PR is merged or closed, first (merged only) run step 11 for its issue, then run `git worktree remove` on it and delete the local branch.
 
 ## 1a. A request in words
@@ -67,7 +69,13 @@ State it in one line with the reason; the user may override, so don't wait for a
 - **M / L**: anything bigger or unclear. Do step 3 (setup) first, then step 2b (BA). Lane M: BA → checkpoint → Dev → Tester → Reviewer (steps 4–6). Lane L: BA → checkpoint → Explorer → Architect → Dev → Tester → Reviewer (steps 2c, 2d, then 4–6). A design is not a user checkpoint.
 
 ## 2b. BA (lanes M and L)
-**Resume:** if `work/<n>/plan.md` already exists: skip the BA and go to its checkpoint (or the next step if the user already said yes). If the item was parked with `needs-you` after BA questions, take the answers from the latest comment by the repo owner after the park comment (none: stay parked) and dispatch the BA with those as ANSWERS; do not ask again.
+**One gate.** The user is asked once per item: the plan, with the BA's open decisions inside it. The BA never sends questions first, and nothing between this gate and the merge asks again, except a blocked role, a design conflict (2d) and the knowledge question in attended runs (5b).
+
+**Resume:** if `work/<n>/plan.md` already exists (also look for the branch on origin: step 3), skip the BA and go to its checkpoint, or to the next step if status.md already logs `plan approved by user`.
+- **`approved` label** on a parked item = the user's yes to the plan with every recommended decision. Only the user sets it: never add it yourself, never suggest you did. If the item already has an open PR, the label changes nothing: remove it and leave the merge to the user.
+- Corrections are the comments after the latest park comment, except your own: every comment you post on an issue ends with the line `<!-- roles -->`, because you post under the user's account. No such comment: no corrections. An item parked before this rule has no plan.md: run the BA and pass the owner's reply to its questions as ANSWERS.
+- Then remove `approved` and `needs-you`, add `in-progress`, and continue as after a yes at the checkpoint. In an attended session the user's yes in chat works the same way.
+
 Spawn `roles:ba` with:
 ```
 ISSUE: #<n> (spec: <WT>/work/<n>/issue.md)
@@ -75,10 +83,12 @@ WORKTREE: <WT>
 MODE: <story|bug|discovery>   (bug for broken behavior, discovery when the issue asks for options, else story)
 ANSWERS: <user answers, else none>
 ```
-Then verify the worktree is clean of stray changes: after `STATUS: questions` there must be no changes at all (revert any, note it in status.md); after `STATUS: done`, `git -C <WT> status --short` shows only `work/<n>/plan.md` (revert anything else, note it in status.md) and you commit it: `plan: #<n>`.
-- `STATUS: questions`: at most two dispatches in total (`MODE: revise` does not count). Ask the user the questions in one round, numbered, each with its recommended answer (their "yes" accepts it), then dispatch once more with ANSWERS. Never a third round: open points are assumptions in plan.md. Unattended: park, comment the numbered questions each with its recommended answer.
+Then verify the worktree: `git -C <WT> status --short` shows only `work/<n>/plan.md` (revert anything else, note it in status.md) and commit it: `plan: #<n>`.
 - `MODE: discovery`: show the options and the recommendation, then stop for the user's decision. Unattended: park, comment the options and the recommendation.
-- `STATUS: done`: checkpoint. Show the user the criteria (at most 10 lines) and any split suggestion under Assumptions, and wait for their yes (a yes to the split = the size route in 2d). Unattended: park, comment the criteria (so lanes M and L always park here).
+- `STATUS: done`: checkpoint. In one message, show the user the criteria (at most 10 lines), then `## Decisions for you` from plan.md (numbered, each with its options and the recommendation the criteria already assume) and any split suggestion under Assumptions, and wait for their yes (a yes to the split = the size route in 2d). Unattended: park, comment the criteria and the decisions, ending with: `Add the label "approved" to accept this plan and all recommendations. To change something, comment first (e.g. "2b"), then add the label.`
+  - **Yes** (or `approved` without corrections): log `- <date> plan approved by user` in status.md and go on.
+  - **Yes with corrections** (`2b`, `yes, but ...`): log `- <date> plan approved by user with corrections: <their words>`, dispatch the BA once with `MODE: revise` and those words as ANSWERS, commit `plan: #<n> revised`, and go on. Do not ask again: the corrections are the approval.
+  - Only the user's own yes counts. Never log an approval you inferred.
 
 ## 2c. Explorer (lane L)
 Spawn `roles:explorer` with ISSUE, WORKTREE. Then verify `git -C <WT> status --short` shows only `work/<n>/explore.md` (revert anything else, note it in status.md) and commit it: `explore: #<n>`.
@@ -86,11 +96,11 @@ Spawn `roles:explorer` with ISSUE, WORKTREE. Then verify `git -C <WT> status --s
 ## 2d. Architect (lane L)
 Spawn `roles:architect` with ISSUE, WORKTREE, `MODE: <full|tasks>` (tasks for a bug or a small item, else full) and no ANSWERS (it reads the revised plan). Verify `git -C <WT> status --short` shows only `work/<n>/design.md` (revert anything else, note it in status.md) and commit it: `design: #<n>`.
 - `STATUS: handback` with a CONFLICT ending `slice it` (size route): skip the BA; add label `epic` and dispatch `roles:po` `MODE: slice` as in step 1, report the new issues, stop.
-- `STATUS: handback` (a constraint breaks a criterion): once per item, re-dispatch `roles:ba` with `MODE: revise` and `CONFLICT: <CONFLICT line>` (the BA keeps plan.md's Answers and records the change under `## Revisions`; `questions` means ask the user). Commit it `plan: #<n> revised`, repeat the BA checkpoint with the user (unattended: park, comment the conflict), then redo 2c only if the scope changed, and 2d. A second handback: park, comment the conflict.
+- `STATUS: handback` (a constraint breaks a criterion): once per item, re-dispatch `roles:ba` with `MODE: revise` and `CONFLICT: <CONFLICT line>` (the BA keeps plan.md's Answers and records the change under `## Revisions`, with any new choice under `## Decisions for you`). Commit it `plan: #<n> revised`, delete the `plan approved by user` line from status.md (it was for the old plan), repeat the BA checkpoint with the user (unattended: park, comment the conflict), then redo 2c only if the scope changed, and 2d. A second handback: park, comment the conflict.
 - `STATUS: done`: `COVERAGE` must read n/n, else re-dispatch once; still not n/n: park, comment the missing criteria. Then step 4.
 
 ## 3. Set up the item
-- `git fetch origin`. Branch `<n>-<short-slug>`. Worktree `.claude/worktrees/<branch>`, created from `origin/<default>`. If the branch already exists, reuse it (resume).
+- `git fetch origin`. Branch `<n>-<short-slug>`. Worktree `.claude/worktrees/<branch>`, created from `origin/<default>`. If the branch already exists locally or on origin, reuse it (resume; from origin: `git worktree add <path> <branch>` after the fetch).
 - In the worktree, write `work/<n>/issue.md` (title + body: the spec for lane S) and `work/<n>/status.md`:
   ```
   issue: #<n>   lane: <lane from step 2>   branch: <branch>   base: <sha of origin/default>
@@ -142,13 +152,21 @@ Runs once per item, only after `VERDICT: approve` (never after `changes-requeste
 
 ## 6. Hand over for merge
 - If the item changed anything under `roles/`, bump the patch version in `roles/.claude-plugin/plugin.json` in the item branch before pushing.
-- `git -C <WT> push -u origin <branch>`. Never push to the default branch, never force.
+- Commit status.md if it changed (`status: #<n>`), then `git -C <WT> push -u origin <branch>`. Never push to the default branch, never force.
 - Open the PR (REST, see top), title = issue title. Body: a 3-line summary from implement.md, the verdict line from review.md, links to design.md (lane L), implement.md, test.md (if present) and review.md, `Closes #<n>`. Write the body with your commit-pr-writer conventions if available.
-- Labels: remove `in-progress`, add `needs-you` (waiting for merge; this is a PR handover, not a park). Comment the PR link on the issue.
-- Merging is the user's call. Never merge.
+- Comment the PR link on the issue, then step 6b.
+
+## 6b. Merge gate
+Run `node <this skill's base directory>/scripts/merge-gate.js R <pr> <n> <lane>` with a 10-minute timeout and act on its one output line. The script decides, not you: never merge any other way, never change files, labels or `.factory.json` to get a different answer, never argue a hold away.
+- `MERGED <sha>`: remove `in-progress`, comment `Merged by the factory (<sha>).`, then steps 10 and 11 as after a user's merge.
+- `HOLD <reasons>`: remove `in-progress`, add `needs-you` (waiting for merge; this is a PR handover, not a park) and comment the reasons. Merging is then the user's call. If the reason is `CI failed` and round 2 is unused: back to step 4, round 2, with the failing check's log as REVIEW, then Tester (lanes M and L) and Reviewer again.
+- `PENDING <reason>`: run it again, at most twice more; still pending: treat it as a hold with that reason.
+- The script fails (non-zero exit): treat it as a hold with its error as the reason.
+
+A repo opts in with `.factory.json` on its default branch; without it every PR is a hold, as before. Always held: auth, security and secrets; database migrations and data deletion; dependencies; CI and factory rules; the repo's own `hold` paths.
 
 ## 7. Lane XS
-Same setup (step 3), make the edit, run the project's relevant check, commit, then step 6 with `Lane XS, no review` in the PR body.
+Same setup (step 3), make the edit, run the project's relevant check, commit, then steps 6 and 6b with `Lane XS, no review` in the PR body.
 
 ## 8. File findings
 Collect the `## Findings` section of plan.md (lanes M and L) and the `## Out of scope` sections of explore.md and design.md (lane L), implement.md, test.md (if present) and review.md. Reviewer Minor notes and Tester gaps rated under 7 are not filed. For each finding:
@@ -158,10 +176,10 @@ Collect the `## Findings` section of plan.md (lanes M and L) and the `## Out of 
 No asking: filing issues is pre-approved.
 
 ## 9. Report
-At most 5 lines to the user: lane, rounds, verdict, PR link, issues filed (name each filed without a milestone in a repo that has milestones), and any role marked OVER BUDGET. Update status.md's log as you go; it is what survives compaction.
+At most 5 lines to the user: lane, rounds, verdict, PR link, merged or held (with the reasons), issues filed (name each filed without a milestone in a repo that has milestones), and any role marked OVER BUDGET. Update status.md's log as you go; it is what survives compaction.
 
-## 10. Release (after the user merges)
-Runs only when the user says the PR is merged (or `next` finds it merged) and the project has a deploy setup (deploy/release scripts, Makefile targets, CI deploy workflow, Docker/compose, ssh/rsync targets). No deploy setup: stop, nothing to do.
+## 10. Release (after the merge)
+Runs only when the PR is merged (step 6b merged it, the user says so, or `next` finds it merged) and the project has a deploy setup (deploy/release scripts, Makefile targets, CI deploy workflow, Docker/compose, ssh/rsync targets). No deploy setup: stop, nothing to do.
 - Update the main checkout's default branch, then dispatch `roles:release` with `MODE: prepare`, ISSUE, WORKTREE (the merged checkout). Log the dispatch like any other role.
 - `STATUS: none`: stop. `STATUS: prepared`: show the stages and release notes in at most 10 lines, link deploy.md.
 - For each stage in order, ask the user: "Run <stage>?". Only on an explicit yes for that stage dispatch `roles:release` with `MODE: run`, `STAGE: <name>`, `APPROVED=yes (user, <date>)`. Silence, "later" or a yes for another stage is not a yes. On `STATUS: gate-failed` report the failed check and stop; an override needs the user's stated reason, which you pass on.

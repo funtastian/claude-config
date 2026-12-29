@@ -22,12 +22,14 @@ Business side only: **no approach, no tasks, no file list.** The Dev (lane M) or
 | AC | Input | Expected output | Test |
 |----|-------|-----------------|------|
 | AC1 | <input> | <exact output> | <command, click or test that checks it> |
+## Decisions for you
+<numbered, as in clarify.md section 3; the criteria above assume the recommended options; omit if none>
 ## Assumptions
-- <decision the user did not make, with the default taken; or "none">
+- <small choice you made, with the default taken; or "none">
 ## Knowledge candidates
 - <term or rule>: <one-line definition> (seen: <where>); omit the section if none
 ## Answers
-<question -> answer, one line each; omit if no round happened>
+<decision -> answer, one line each; written in mode revise, else omit>
 ```
 
 ## Mode bug

@@ -50,6 +50,11 @@ for (const label of ['blocked', 'needs-you', 'in-progress', 'epic']) {
   });
 }
 
+test('approved lifts needs-you, but no other skip label', () => {
+  assert.strictEqual(pickNext([issue(1, ['story', 'needs-you', 'approved'])]).number, 1);
+  for (const l of ['blocked', 'in-progress', 'epic']) assert.strictEqual(pickNext([issue(1, ['story', 'needs-you', 'approved', l])]), null, l);
+});
+
 test('an issue blocked by an open issue is skipped', () => {
   const picked = pickNext([
     issue(5, ['story', 'prio:1'], { body: 'Blocked by #3, #9' }),

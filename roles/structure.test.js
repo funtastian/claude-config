@@ -132,13 +132,12 @@ test('handback round trip: BA revise mode and SM wiring', () => {
 test('SM unattended runs: every ask point parks with a comment, attended asks stay, README documents the start command', () => {
   const sm = fs.readFileSync(path.join(root, 'sm', 'skills', 'sm', 'SKILL.md'), 'utf8').replace(/\r\n/g, '\n');
   assert.match(sm, /## Unattended runs/);
-  assert.match(sm, /never ask, never wait, never merge/);
+  assert.match(sm, /never ask, never wait, never merge except through the merge gate/);
   assert.match(sm, /Park\*\* an item = .*add `needs-you`, comment/);
   // each ask point from the plan's Scope states its unattended outcome on its own line
   const points = [
-    /STATUS: questions`.*Unattended: park, comment the numbered questions/,
     /MODE: discovery`.*Unattended: park, comment the options/,
-    /STATUS: done`: checkpoint.*Unattended: park, comment the criteria/,
+    /STATUS: done`: checkpoint.*Unattended: park, comment the criteria and the decisions/,
     /A second handback: park, comment the conflict/,
     /still not n\/n: park, comment/,
     /STATUS: blocked` with questions.*Unattended: park, comment the questions/,
@@ -148,7 +147,6 @@ test('SM unattended runs: every ask point parks with a comment, attended asks st
   ];
   for (const re of points) assert.match(sm, re);
   // attended behavior kept: the user is still asked in chat
-  assert.match(sm, /Ask the user the questions in one round/);
   assert.match(sm, /wait for their yes/);
   // AC5 summary format and promise
   assert.match(sm, /Opened PRs \(still open, merge them yourself\)/);
@@ -158,7 +156,7 @@ test('SM unattended runs: every ask point parks with a comment, attended asks st
   const readme = fs.readFileSync(path.join(root, '..', 'README.md'), 'utf8');
   assert.match(readme, /\/ralph-loop:ralph-loop "\/roles:sm next unattended" --max-iterations \d+ --completion-promise "BACKLOG EMPTY"/);
   assert.match(readme, /needs-you/);
-  assert.match(readme, /Merges are always yours/);
+  assert.match(readme, /\*\*Off by default\.\*\* A repo opts in with `\.factory\.json`/);
 });
 
 test('README token budget: lane blocks, roles, budgets, counts, sources', () => {
@@ -368,13 +366,29 @@ test('SM knowledge step: no question after changes-requested, parked, or when no
   assert.match(sec, /Create the file if missing/);
 });
 
-test('SM resume rules: existing plan.md skips the BA, answered needs-you re-dispatches BA with ANSWERS', () => {
-  const sm = fs.readFileSync(path.join(root, 'sm', 'skills', 'sm', 'SKILL.md'), 'utf8');
-  const i = sm.indexOf('## 2b. BA');
-  const sec = sm.slice(i, sm.indexOf('## 2c.'));
-  assert.match(sec, /`work\/<n>\/plan\.md` already exists: skip the BA/);
-  assert.match(sec, /latest comment by the repo owner after the park comment/);
-  assert.match(sec, /dispatch the BA with those as ANSWERS/);
+test('one plan gate: decisions sit in the plan, no question round, approval comes from the user only', () => {
+  const ba = read('ba/agent.md') + read('ba/ref/clarify.md') + read('ba/ref/plan-template.md');
+  assert.doesNotMatch(ba, /STATUS: questions/);
+  assert.match(ba, /## Decisions for you/);
+  assert.match(ba, /the criteria assume that recommendation/);
+  const sm = read('sm/skills/sm/SKILL.md');
+  assert.doesNotMatch(sm, /STATUS: questions/);
+  const sec = sm.slice(sm.indexOf('## 2b. BA'), sm.indexOf('## 2c.'));
+  assert.match(sec, /`work\/<n>\/plan\.md` already exists/);
+  assert.match(sec, /Only the user sets it: never add it yourself/);
+  assert.match(sec, /plan approved by user/);
+  assert.match(sec, /the corrections are the approval/);
+  assert.match(sec, /<!-- roles -->/);
+  assert.match(sm, /push the item branch \(never the default branch\) so another machine/);
+});
+
+test('merge gate: the script decides, every outcome is handled, held categories are listed', () => {
+  const sm = read('sm/skills/sm/SKILL.md');
+  const sec = sm.slice(sm.indexOf('## 6b. Merge gate'), sm.indexOf('## 7. Lane XS'));
+  assert.match(sec, /merge-gate\.js R <pr> <n> <lane>/);
+  assert.match(sec, /never merge any other way/);
+  for (const w of ['`MERGED <sha>`', '`HOLD <reasons>`', '`PENDING <reason>`', 'non-zero exit', '.factory.json', 'needs-you']) assert.ok(sec.includes(w), w);
+  for (const w of ['auth, security and secrets', 'database migrations and data deletion', 'dependencies', 'CI and factory rules']) assert.ok(sec.includes(w), w);
 });
 
 // #67: shared lean standard

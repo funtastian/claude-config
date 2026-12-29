@@ -17,6 +17,7 @@ const STANDARD = [
   { name: 'in-progress', color: 'fbca04', description: 'A role is working on it' },
   { name: 'blocked', color: '000000', description: 'Cannot proceed' },
   { name: 'needs-you', color: 'ff7619', description: 'Waiting for the user' },
+  { name: 'approved', color: '0e8a16', description: 'Set by the user only: plan accepted, go ahead' },
   { name: 'epic', color: 'ededed', description: 'Tracker, not a work item' },
   { name: 'human-step', color: 'bfd4f2', description: 'Has a step only the user can do; unattended runs skip it' },
 ];

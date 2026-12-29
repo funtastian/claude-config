@@ -25,7 +25,9 @@ function pickNext(issues, unattended = false) {
   const open = new Set(issues.filter((i) => !i.pull_request).map((i) => i.number));
   const eligible = issues.filter((i) => {
     if (i.pull_request) return false;
-    if (names(i).some((n) => SKIP.includes(n))) return false;
+    // `approved` is the user's yes to a parked plan, so it lifts `needs-you` (and nothing else).
+    const approved = names(i).includes('approved');
+    if (names(i).some((n) => SKIP.includes(n) && !(approved && n === 'needs-you'))) return false;
     if (unattended && names(i).includes('human-step')) return false;
     return !blockers(i.body).some((n) => n !== i.number && open.has(n));
   });
