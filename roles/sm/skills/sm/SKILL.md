@@ -87,10 +87,7 @@ At most 5 lines to the user: lane, rounds, verdict, PR link, merged or held (wit
 
 ## 10. Release (after the merge)
 Runs only when the PR is merged (step 4 merged it, the user says so, or `next` finds it merged) and the project has a deploy setup (deploy/release scripts, Makefile targets, CI deploy workflow, Docker/compose, ssh/rsync targets). No deploy setup: stop, nothing to do.
-- Update the main checkout's default branch, then dispatch `roles:release` with `MODE: prepare`, ISSUE, WORKTREE (the merged checkout).
-- `STATUS: none`: stop. `STATUS: prepared`: show the stages and release notes in at most 10 lines, link deploy.md.
-- For each stage in order, ask the user: "Run <stage>?". Only on an explicit yes for that stage dispatch `roles:release` with `MODE: run`, `STAGE: <name>`, `APPROVED=yes (user, <date>)`. Silence, "later" or a yes for another stage is not a yes. On `STATUS: gate-failed` report the failed check and stop; an override needs the user's stated reason, which you pass on.
-- Unattended: never dispatch `run`. Label the issue `needs-you` and comment the path to the prepared deploy.md and which stages await the user's yes.
+Before acting, read `<this skill's base directory>/ref/release.md`.
 
 ## 11. Epic retrospective
 Runs from step 0 housekeeping, for a merged item whose issue has a `## Parent` epic, when no child of that epic is still open (check with REST) and no comment on the epic starts `## Retro`. Update the main checkout's default branch first. No dispatch; read the data yourself.

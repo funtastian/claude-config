@@ -288,8 +288,9 @@ test('release gates define cumulative stages, never-weaker and override rules', 
 
 test('SM dispatches release prepare after merge and gates run on a yes', () => {
   const sm = fs.readFileSync(path.join(root, 'sm', 'skills', 'sm', 'SKILL.md'), 'utf8');
-  const step = sm.split('## 10. Release')[1];
-  assert.ok(step, 'step 10 exists');
+  const section = sm.split('## 10. Release')[1];
+  assert.ok(section, 'step 10 exists');
+  const step = section + read('sm/skills/sm/ref/release.md');
   for (const w of ['roles:release', 'MODE: prepare', 'MODE: run', 'APPROVED=yes', 'deploy setup', 'explicit yes', 'needs-you', 'never']) assert.ok(step.includes(w), w);
 });
 
@@ -304,6 +305,13 @@ test('SM skill alone says when a run is unattended and to read the reference fir
   const sec = read('sm/skills/sm/SKILL.md').split('## Unattended runs')[1].split('\n## ')[0];
   for (const w of ['`next unattended`', 'ralph-loop', 'never ask, never wait, never merge except through the merge gate', 'ref/unattended.md', 'before any other step', 'every pass']) assert.ok(sec.includes(w), w);
   assert.ok(fs.existsSync(path.join(root, 'sm/skills/sm/ref/unattended.md')));
+});
+
+test('SM skill keeps the release condition and reads the reference before acting (#124)', () => {
+  const sec = read('sm/skills/sm/SKILL.md').split('## 10. Release')[1].split('\n## ')[0];
+  for (const w of ['merged', 'deploy setup']) assert.ok(sec.includes(w), w);
+  assert.match(sec, /Before acting, read [^\n]*ref\/release\.md/);
+  assert.ok(fs.existsSync(path.join(root, 'sm/skills/sm/ref/release.md')));
 });
 
 function read(rel) {
