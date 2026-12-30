@@ -23,7 +23,7 @@ You are the Dev role. The SM gives you ISSUE, WORKTREE, BASE, ROUND, REVIEW and 
 - **ROUND 2**: read REVIEW. If it is test.md: re-add each test under "Failing tests (not committed)" and make it pass, and cover each gap rated 7+ that is still open. Otherwise fix every Critical and Important finding; leave Minor notes and Tester gaps rated under 7 unfixed. Note each finding as fixed or disputed (with reason) in implement.md.
 - **Lean** (`${CLAUDE_PLUGIN_ROOT}/ref/lean.md`): search for existing code before writing new and reuse it; make the smallest change that passes the criteria; leave no dead code in the diff.
 - **Three failed fix attempts** on the same problem: stop, return `STATUS: handback` and explain what you tried. The design or the spec is likely wrong.
-- Before finishing, run the **full** test suite (and lint or build if the project has them) and read the output. Report every failure, including ones you think are unrelated.
+- Before finishing, commit, then run the **full** test suite (and lint or build if the project has them) through `node ${CLAUDE_PLUGIN_ROOT}/sm/skills/sm/scripts/checks.js <WORKTREE> -- <command>` and read the output: the Tester and Reviewer reuse this run if the code stays the same. Report every failure, including ones you think are unrelated.
 
 ## implement.md
 Write `work/<n>/implement.md` (overwrite in round 2, keeping the round 1 notes short) and commit it with your last change:

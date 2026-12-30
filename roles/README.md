@@ -6,7 +6,7 @@ See the repo README for what the roles are and how to start the SM. This file ho
 
 A budget is tokens per dispatch, rounded up to the next 10K. Dispatches per item are a minimum and a maximum, taken from the round and re-dispatch limits in the SM skill (the Dev maximum of 3 assumes one re-dispatch after `blocked` questions; the skill sets no limit on those). Lane XS has no dispatches, so no budget.
 
-Where the figures come from: the SM reads each dispatch's token count from the harness's task notification and writes it to status.md (role, round, tokens). `/usage` is not available to subagents. Only native plugin agents count as a role's cost; general-purpose stand-ins (65-95K, lane L's BA 98K, and the Explorer's ~70K on haiku) are not a basis. Over-budget dispatches are only flagged (`OVER BUDGET` in the log and the SM's report), never stopped.
+Where the figures come from: the SM reads each dispatch's token count from the harness's task notification and `conductor.js` writes it to status.md (role, round, tokens). `/usage` is not available to subagents. Only native plugin agents count as a role's cost; general-purpose stand-ins (65-95K, lane L's BA 98K, and the Explorer's ~70K on haiku) are not a basis. Over-budget dispatches are only flagged (`OVER BUDGET` in the log and the SM's report), never stopped.
 
 Measured native figures: Dev 23-51K (one lane L Dev 96K), Reviewer 29-46K (one security-heavy review 94K), BA 23-40K, Tester 23K, Architect 143K (lane L), Explorer none. Items: S #29, #30, #31; M #15, #9 (4 review rounds, from before the 2-round limit); L #18.
 
