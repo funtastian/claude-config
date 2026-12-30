@@ -8,3 +8,5 @@ log:
 - 2026-12-30 explorer round 1 64K done OVER BUDGET
 - 2026-12-30 architect round 1 dispatched at ac7ba17c56b5ae2065d756d2f5f4b38cb0758c92
 - 2026-12-30 architect round 1 80K done
+- 2026-12-30 dev round 1 dispatched at ca0df8b9a032ca1a1436c7eebf1b734b21609796
+- 2026-12-30 dev round 1 78K done
