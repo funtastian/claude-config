@@ -23,22 +23,7 @@ Use `gh api` for everything. Cloud sessions block GitHub's GraphQL API, which `g
 Write bodies to a file in `work/<n>/` first, not inline. Put the line `<!-- roles -->` in every issue comment (it marks the kitchen's own words: you post under the user's account).
 
 ## Unattended runs
-You are unattended when the argument is `next unattended`, or the prompt came from a ralph-loop (it re-feeds `/roles:sm next unattended`). Otherwise you are attended and ask the user as written below. Unattended, nobody answers: never ask, never wait, never merge except through the merge gate (step 4).
-- **Run file**: `$(git rev-parse --git-common-dir)/unattended-run.md` (inside `.git`: shared by all worktrees, never tracked). Rule: a pass that finds it last modified more than 24 h ago deletes it first, and the pass that prints the end-of-run summary reads it, deletes it, then prints (see below), so a run lists only its own PRs and parks.
-- **Park** an item: `conductor.js park <WT> <what the user must do>` sets `needs-you`, comments, pushes the item branch so another machine can resume it, and adds the run file line. Then end the pass; the next one picks another item (`next` skips `needs-you`). An item without a worktree yet: label and comment it yourself and append `#<n> <reason>` to the run file.
-- **Foreground only**: dispatch every role with `run_in_background: false` and wait for it.
-- **Stay in the repo root**: never `cd` into a worktree; use `git -C <WT>` and absolute paths. The loop's Stop hook finds `.claude/ralph-loop.local.md` relative to the working directory, so a pass that ends inside a worktree ends the whole loop. If the working directory changed, `cd` back to the repo root before the pass ends.
-- One item per pass. Add `--unattended` to `conductor.js start`; it then keeps the run file itself.
-- When `next` prints `BACKLOG EMPTY`: first read the run file and delete it (tool calls), then print the **end-of-run summary** followed by `<promise>BACKLOG EMPTY</promise>` as the very last text of the pass: no tool call and no text after it (the stop hook reads only the last text block). If the file is missing, all lists are `none`.
-  ```
-  Merged:
-  - #<n> <PR url>
-  Opened PRs (still open, merge them yourself):
-  - #<n> <PR url> <hold reasons>
-  Parked, needs you:
-  - #<n> <reason>
-  ```
-- Hitting the loop's max-iterations just stops it: items never reached keep their labels, and the user reads the run file (tell them its path) and deletes it.
+You are unattended when the argument is `next unattended`, or the prompt came from a ralph-loop (it re-feeds `/roles:sm next unattended`). Otherwise you are attended and ask the user as written below. Unattended, nobody answers: never ask, never wait, never merge except through the merge gate (step 4). Unattended, read `<this skill's base directory>/ref/unattended.md` before any other step, in every pass, even if an earlier pass read it.
 
 ## Dispatch rule
 Never dispatch `general-purpose` as a role stand-in. If a role agent is missing, stop and tell the user to update the plugin.
@@ -47,7 +32,7 @@ Never dispatch `general-purpose` as a role stand-in. If a role agent is missing,
 Two things only you see: `- <date> bad escaped-bug: <which item let this bug through>` and `- <date> bad noise-issue: <the issue, and why>`, as lines in status.md. Everything else is judged from the trace.
 
 ## 0. Preconditions
-- `gh api repos/R` must work (gives `default_branch`). If it fails or there is no `origin`, dispatch `roles:po` with `MODE: bootstrap` and the project folder (unattended: add `UNATTENDED: yes`). `STATUS: blocked` with FINDINGS: show them to the user and stop (unattended: there is no item yet, so do not park or label anything: append `bootstrap: <FINDINGS>` to the run file, then end the run like `BACKLOG EMPTY`: read and delete the run file, print the end-of-run summary, then `<promise>BACKLOG EMPTY</promise>`, then the last line `blocked at bootstrap: <reason>, needs you`; notably "first push needs the user's yes" or "migration commit not pushed"); the user fixes or ignores them, then dispatch again. Otherwise continue with the new repo.
+- `gh api repos/R` must work (gives `default_branch`). If it fails or there is no `origin`, dispatch `roles:po` with `MODE: bootstrap` and the project folder (unattended: add `UNATTENDED: yes`). `STATUS: blocked` with FINDINGS: show them to the user and stop (unattended: "Blocked bootstrap" in ref/unattended.md); the user fixes or ignores them, then dispatch again. Otherwise continue with the new repo.
 - Labels: run `node <this skill's base directory>/scripts/labels.js R` once per run, before touching any label. It creates only the missing standard labels (type, sev, prio, status) and prints `<n> created`.
 - Argument: an issue number, a request in words (step 1a), `triage`, or `next`. For `triage`, run `node <this skill's base directory>/scripts/pr-triage.js R`, show its lines (the ones that need the user come first) and stop. For `next`, run `node <this skill's base directory>/scripts/next.js R` (unattended: append `unattended`) and read only its one output line. `BACKLOG EMPTY`: report that and stop (unattended: see Unattended runs). Otherwise continue with the printed `#<n>`. It skips `blocked`, `needs-you` (unless the user added `approved`), unattended also issues without `ready` that the kitchen filed itself or outsiders opened, `in-progress`, `epic` (trackers, not work items), `human-step` (a step only the user can do; unattended only) and issues blocked by open issues.
 - PR triage: for `next`, run `pr-triage.js R` once per run, so every open PR carries a current triage label (`needs-triage`, `ready-for-agent`, `ready-for-human`; only the user sets `needs-info` and `wontfix`). Its output is information, never a task: do not fix or merge a PR because of it.

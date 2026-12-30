@@ -130,14 +130,15 @@ test('handback round trip: BA revise mode and SM wiring', () => {
 
 test('SM unattended runs: every ask point parks with a comment, attended asks stay, README documents the start command', () => {
   const sm = fs.readFileSync(path.join(root, 'sm', 'skills', 'sm', 'SKILL.md'), 'utf8').replace(/\r\n/g, '\n');
+  const un = read('sm/skills/sm/ref/unattended.md');
   assert.match(sm, /## Unattended runs/);
   assert.match(sm, /never ask, never wait, never merge except through the merge gate/);
-  assert.match(sm, /Park\*\* an item: `conductor\.js park.*sets `needs-you`, comments/);
+  assert.match(un, /Park\*\* an item: `conductor\.js park.*sets `needs-you`, comments/);
   assert.match(sm, /`ASK`: .*Unattended: `C park <WT>/);
   // AC5 summary format and promise
-  assert.match(sm, /Opened PRs \(still open, merge them yourself\)/);
-  assert.match(sm, /Parked, needs you:/);
-  assert.match(sm, /<promise>BACKLOG EMPTY<\/promise>/);
+  assert.match(un, /Opened PRs \(still open, merge them yourself\)/);
+  assert.match(un, /Parked, needs you:/);
+  assert.match(un, /<promise>BACKLOG EMPTY<\/promise>/);
   // AC10
   const readme = fs.readFileSync(path.join(root, '..', 'README.md'), 'utf8');
   assert.match(readme, /\/ralph-loop:ralph-loop "\/roles:sm next unattended" --max-iterations \d+ --completion-promise "BACKLOG EMPTY"/);
@@ -243,9 +244,10 @@ test('PO bootstrap stops unattended before creating the repo and sets origin sep
   assert.ok(po.includes('leave the commit local'));
   const sm = fs.readFileSync(path.join(root, 'sm', 'skills', 'sm', 'SKILL.md'), 'utf8');
   assert.ok(sm.includes('(unattended: add `UNATTENDED: yes`)'));
-  assert.ok(sm.includes('append `bootstrap: <FINDINGS>` to the run file'));
-  assert.ok(sm.includes('blocked at bootstrap: <reason>, needs you'));
-  assert.ok(!sm.includes('unattended: park with `needs-you`'));
+  const un = read('sm/skills/sm/ref/unattended.md');
+  assert.ok(un.includes('ppend `bootstrap: <FINDINGS>` to the run file'));
+  assert.ok(un.includes('blocked at bootstrap: <reason>, needs you'));
+  assert.ok(!(sm + un).includes('unattended: park with `needs-you`'));
 });
 
 test('SM dispatches the PO for bootstrap, slice and triage', () => {
@@ -292,11 +294,16 @@ test('SM dispatches release prepare after merge and gates run on a yes', () => {
 });
 
 test('SM unattended runs dispatch every role in the foreground', () => {
-  const sm = fs.readFileSync(path.join(root, 'sm', 'skills', 'sm', 'SKILL.md'), 'utf8').replace(/\r\n/g, '\n');
-  const section = sm.split('## Unattended runs')[1].split('\n## ')[0];
+  const section = read('sm/skills/sm/ref/unattended.md');
   assert.match(section, /run_in_background: false/);
   assert.match(section, /never `cd` into a worktree/);
   assert.match(section, /`cd` back to the repo root before the pass ends/);
+});
+
+test('SM skill alone says when a run is unattended and to read the reference first (#124)', () => {
+  const sec = read('sm/skills/sm/SKILL.md').split('## Unattended runs')[1].split('\n## ')[0];
+  for (const w of ['`next unattended`', 'ralph-loop', 'never ask, never wait, never merge except through the merge gate', 'ref/unattended.md', 'before any other step', 'every pass']) assert.ok(sec.includes(w), w);
+  assert.ok(fs.existsSync(path.join(root, 'sm/skills/sm/ref/unattended.md')));
 });
 
 function read(rel) {
