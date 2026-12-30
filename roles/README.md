@@ -24,6 +24,13 @@ Measured native figures: Dev 23-51K (one lane L Dev 96K), Reviewer 29-46K (one s
 | Tester | 30K | 1-2 | native 23K (#15) |
 | Reviewer | 50K | 1-2 | native 29-46K (#15, #9) |
 
+### Lane T
+| Role | Budget | Dispatches | Basis |
+|---|---|---|---|
+| BA | 80K | 1-2 (second only if the user objects) | estimate from #124 (lane L, a large rule set): BA 71K |
+| Dev | 80K | 1-3 | estimate from #124: Dev 78K |
+| Reviewer | 70K | 1-2 | estimate from #124: Reviewer 64K |
+
 ### Lane L
 | Role | Budget | Dispatches | Basis |
 |---|---|---|---|
@@ -42,4 +49,4 @@ Not part of an item: `/roles:tasting` runs these. Fixes and prompt tests togethe
 | Taster | 25K | 1 per item, at most 10 per run | native 24K (2 lane L items; was 48K when it read twice as much and thought at full effort) |
 | Sous-chef | what `rank` allows | 1 per fix | native 43K (1 made-up case) |
 
-Rerun check: the next item of each lane (S, M, L) after this table is merged must have every role dispatch logged and none over budget. If one is over, file a new issue (trim or re-budget) rather than reopening the budget item. Estimates are corrected by the first native figures.
+Rerun check: the next item of each lane (S, M, T, L) after this table is merged must have every role dispatch logged and none over budget. If one is over, file a new issue (trim or re-budget) rather than reopening the budget item. Estimates are corrected by the first native figures.

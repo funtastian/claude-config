@@ -230,3 +230,15 @@ test('ciState', () => {
   assert.strictEqual(ciState([...green.check_runs, ...busy.check_runs], none), 'pending');
   assert.strictEqual(ciState([{ status: 'completed', conclusion: 'cancelled' }], none), 'fail');
 });
+
+const textOnly = [f('skills/brief/SKILL.md'), f('tests/a.test.js'), f('work/5/plan.md')];
+
+test('lane T: text and tests with a plan and a review merge without test.md', () => {
+  const g = fake({ files: textOnly, labels: ['chore'], docs: { 'work/5/test.md@head': null } });
+  assert.strictEqual(g.go('T'), 'MERGED merged1');
+});
+
+test('holds: lane T that changes more than text, naming the file', () => {
+  held({ files: [...textOnly, f('bot/view.py')] }, /^HOLD lane T changes more than text \(bot\/view\.py\)$/, 'T');
+  held({ files: [f('docs/a.md', 'x', { status: 'renamed', previous_filename: 'bot/view.py' })] }, /lane T changes more than text \(bot\/view\.py\)/, 'T');
+});

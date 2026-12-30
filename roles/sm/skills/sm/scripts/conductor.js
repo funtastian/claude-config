@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // The mechanical half of the SM. State lives in work/<n>/status.md; the first word of the output says what to do:
 //   NEXT <agent> + prompt | ASK <why> | SLICE <n> | FINISH | PARKED <reason> | MERGED | HOLD | PENDING | STOP <why>
-// Usage: node conductor.js start <repo dir> <owner/repo> <issue> <XS|S|M|L> [--discovery] [--unattended]
+// Usage: node conductor.js start <repo dir> <owner/repo> <issue> <XS|S|M|T|L> [--discovery] [--unattended]
 //        node conductor.js after <worktree> <role> <status> <tokens in K> [conflict...]
 //        node conductor.js answer|object|park <worktree> <words...>
 //        node conductor.js finish <worktree>          words: text, or @<file>
@@ -17,7 +17,7 @@ const tasting = require('../../../../tasting/skills/tasting/scripts/tasting.js')
 const MARK = '<!-- roles -->';
 const FILE = { ba: 'plan', explorer: 'explore', architect: 'design', dev: 'implement', tester: 'test', reviewer: 'review' };
 const STATUS = { ba: ['done', 'discovery'], explorer: ['done'], architect: ['done', 'handback'], dev: ['done', 'blocked', 'handback'], tester: ['pass', 'fail'], reviewer: ['approve', 'changes-requested'] };
-const FIRST = { S: 'dev', M: 'ba', L: 'ba' };
+const FIRST = { S: 'dev', M: 'ba', T: 'ba', L: 'ba' };
 const MAX_FIXES = 1;
 const TRUSTED = ['OWNER', 'MEMBER', 'COLLABORATOR'];
 
@@ -74,6 +74,7 @@ function dispatch(it, role, { k = Math.max(1, round(it, role)), mode, review, an
   if (role === 'architect') p.push(`MODE: ${bug ? 'tasks' : 'full'}`);
   if (['dev', 'tester', 'reviewer'].includes(role)) p.push(`BASE: ${it.head('base')}`);
   if (role === 'dev') p.push(`ROUND: ${k}   REVIEW: ${review || 'none'}`, `ANSWERS: ${answers || 'none'}`);
+  if (role === 'reviewer' && it.lane === 'T') p.push('LANE: T');
   if (problem) p.push(`PROBLEM with your last run, fix it first: ${problem}`);
   return p.join('\n');
 }
@@ -162,7 +163,7 @@ function after(it, role, status, tokens, detail) {
       if (it.lines(/^- \S+ conflict: /).length) return park(it, `second conflict: ${detail}`);
       it.log(`conflict: ${detail}`);
       return dispatch(it, 'ba', { k: round(it, 'ba') + 1, mode: 'revise', conflict: detail });
-    case 'dev done': return dispatch(it, it.lane === 'S' ? 'reviewer' : 'tester', { k });
+    case 'dev done': return dispatch(it, ['S', 'T'].includes(it.lane) ? 'reviewer' : 'tester', { k });
     case 'dev blocked': return 'ASK the questions the Dev returned, each with its recommendation';
     case 'dev handback': return park(it, 'the Dev handed back after failed attempts', section(it.read('implement.md'), 'Deviations'));
     case 'tester pass': return dispatch(it, 'reviewer', { k });
@@ -184,7 +185,7 @@ function userAnswer(it, labels) {
 }
 
 function start(root, repo, n, lane, flags, io) {
-  if (!/^[^/\s]+\/[^/\s]+$/.test(repo || '') || !/^\d+$/.test(n || '') || !/^(XS|S|M|L)$/.test(lane || '')) throw new Error('usage: start <repo dir> <owner/repo> <issue> <XS|S|M|L> [--discovery] [--unattended]');
+  if (!/^[^/\s]+\/[^/\s]+$/.test(repo || '') || !/^\d+$/.test(n || '') || !/^(XS|S|M|T|L)$/.test(lane || '')) throw new Error('usage: start <repo dir> <owner/repo> <issue> <XS|S|M|T|L> [--discovery] [--unattended]');
   const git = (...a) => io.sh('git', ['-C', root, ...a]);
   const api = (p) => JSON.parse(io.gh(['api', p]));
   const issue = api(`repos/${repo}/issues/${n}`);
