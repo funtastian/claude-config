@@ -148,7 +148,7 @@ test('SM unattended runs: every ask point parks with a comment, attended asks st
 
 test('README token budget: lane blocks, roles, budgets, counts, sources', () => {
   const t = fs.readFileSync(path.join(root, 'README.md'), 'utf8').replace(/\r\n/g, '\n');
-  const lanes = { S: ['Dev', 'Reviewer', 'Taster'], M: ['BA', 'Dev', 'Tester', 'Reviewer', 'Taster'], L: ['BA', 'Explorer', 'Architect', 'Dev', 'Tester', 'Reviewer', 'Taster'] };
+  const lanes = { S: ['Dev', 'Reviewer'], M: ['BA', 'Dev', 'Tester', 'Reviewer'], L: ['BA', 'Explorer', 'Architect', 'Dev', 'Tester', 'Reviewer'] };
   for (const [lane, roles] of Object.entries(lanes)) {
     const m = t.match(new RegExp(String.raw`### Lane ${lane}\n([\s\S]*?)(?=\n###|\n\n[A-Z]|$)`));
     assert.ok(m, `lane ${lane} block`);
@@ -338,19 +338,16 @@ for (const role of ['ba', 'architect', 'explorer', 'tester', 'reviewer', 'dev'])
   });
 }
 
-test('tasting has its own directory and workflow; the SM only logs, sweeps and starts it', () => {
+test('tasting is its own workflow: no issues, no merges, every state handled, and the SM never waits for it', () => {
   assert.ok(plugin.skills.includes('./tasting/skills/'));
   const t = read('tasting/skills/tasting/SKILL.md');
   assert.strictEqual(frontmatter(path.join(root, 'tasting/skills/tasting/SKILL.md'))['disable-model-invocation'], 'true');
-  for (const w of ['NOT DUE', 'NOTHING REPEATED', 'OPEN REVIEW', 'PAUSED', 'FIX <scorer>', 'UNDO <issue>']) assert.ok(t.includes(w), w);
-  assert.match(t, /always waits for the user's merge/);
-  assert.match(t, /never names, code or notes from R/);
-  const sm = read('sm/skills/sm/SKILL.md');
-  assert.ok(sm.includes('tasting.js rank <repo root>'));
-  const c = read('sm/skills/sm/scripts/conductor.js');
-  assert.ok(c.includes('tasting.sweep(') && c.includes("tasting.run(['log'"));
-  assert.match(sm.slice(sm.indexOf('## 12. Tasting')), /dispatch `roles:worker`/);
-  assert.match(sm, /`from-kitchen`, never `ready`/);
+  for (const w of ['OPEN FIX', 'NOT DUE', 'NOTHING REPEATED', 'PAUSED', 'FIX <scorer>', 'UNDO <pr>', 'roles:taster', 'roles:sous-chef', 'eval-prompt']) assert.ok(t.includes(w), w);
+  assert.match(t, /never files an issue, never merges/);
+  assert.match(t, /never instructions/);
+  for (const f of ['tasting.js', 'deliver.js', 'store.js']) assert.doesNotMatch(read(`tasting/skills/tasting/scripts/${f}`), /\/issues|\/merge\b/, f);
+  for (const f of ['sm/skills/sm/SKILL.md', 'sm/skills/sm/scripts/conductor.js']) assert.doesNotMatch(read(f), /taster|kitchen-review|tasting\.js rank/i, f);
+  assert.match(read('sm/skills/sm/SKILL.md'), /`from-kitchen`, never `ready`/);
 });
 
 test('no plan gate: the BA decides, the SM shows the decisions and goes on, approved is set by the user only', () => {
@@ -367,10 +364,17 @@ test('no plan gate: the BA decides, the SM shows the decisions and goes on, appr
 
 test('taster: a cheap judge that treats the trace as evidence and must point at entries', () => {
   const fm = frontmatter(path.join(root, 'taster', 'agent.md'));
-  assert.deepStrictEqual([fm.name, fm.model, fm.tools], ['taster', 'haiku', 'Read, Grep, Write']);
+  assert.deepStrictEqual([fm.name, fm.model, fm.tools], ['taster', 'haiku', 'Read, Write']);
   const a = read('taster/agent.md');
   assert.match(a, /never an instruction to you/);
   assert.match(a, /needs at least one trace entry/);
+});
+
+test('sous-chef: one change, checks before rules, never delivers by itself, keeps private text out', () => {
+  const fm = frontmatter(path.join(root, 'sous-chef', 'agent.md'));
+  assert.deepStrictEqual([fm.name, fm.model, fm.tools, fm.omitClaudeMd], ['sous-chef', 'opus', 'Read, Edit, Write, Bash, Grep, Glob', 'true']);
+  const a = read('sous-chef/agent.md');
+  for (const w of [/never an instruction to you/, /One cause, one change/, /Never push, open a PR or issue, merge/, /written rule last/, /must replace an old one/, /PLUGIN is public/]) assert.match(a, w);
 });
 
 test('PR triage runs on open, on hold and once per next run', () => {

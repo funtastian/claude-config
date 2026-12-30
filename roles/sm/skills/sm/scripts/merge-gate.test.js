@@ -102,7 +102,6 @@ for (const [name, o, re, lane] of [
   ['a planned item run as lane S', { files: [f('bot/view.py'), f('work/5/plan.md')] }, /has a plan but was run as lane S/, 'S'],
   ['a large lane XS edit', { files: [f('bot/view.py', 'x', { changes: 11 })] }, /11 changed lines without a review/, 'XS'],
   ['a new feature', { labels: ['story', 'ready'] }, /^HOLD new feature$/],
-  ['a tasting fix', { labels: ['chore', 'kitchen-review'] }, /changes how the kitchen works/],
   ['an unlabeled issue', { labels: [] }, /not labeled bug or chore/],
   ['another item\'s branch', { pull: { head: { sha: 'head', ref: '55-other', repo: { full_name: 'o/r' } } } }, /does not belong to #5/],
   ['a merge conflict', { pull: { mergeable: false } }, /merge conflict/],

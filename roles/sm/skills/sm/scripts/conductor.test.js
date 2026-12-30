@@ -37,7 +37,7 @@ function kitchen(o = {}) {
     if (/\/logs$/.test(p)) return '2026-01-01T00:00:00Z boom\n';
     throw new Error(`unexpected ${a.join(' ')}`);
   };
-  const io = { gh, now: () => new Date(0), triage: () => '', gate: () => (o.gate || ['MERGED abc']).shift() };
+  const io = { gh, now: () => new Date(0), triage: () => '', gate: () => (o.gate || ['MERGED abc']).shift(), save: (...a) => { hub.saved = a; return o.saved || ''; } };
   const wt = path.join(root, '.claude/worktrees/5-fix-the-app-crashes');
   const k = {
     root, wt, hub, git: (...a) => sh('git', ['-C', wt, ...a]),
@@ -45,6 +45,7 @@ function kitchen(o = {}) {
     start: (lane, ...f) => run(['start', root, 'o/r', '5', lane, ...f], io),
     after: (...a) => run(['after', wt, ...a], io),
     put: (f, t) => { fs.mkdirSync(path.dirname(path.join(wt, f)), { recursive: true }); fs.writeFileSync(path.join(wt, f), t); },
+    log: () => JSON.parse(k.git('show', 'origin/5-fix-the-app-crashes:.kitchen/log/5.json')),
     status: () => fs.readFileSync(path.join(wt, 'work/5/status.md'), 'utf8'),
   };
   k.dev = (text = 'two\n') => { k.put('app.js', text); k.put('work/5/implement.md', '# I\n## Summary\nFixed it.\n## Out of scope\n- app.js:9 odd name\n'); k.git('add', '-A'); k.git('commit', '-q', '-m', 'fix'); };
@@ -67,7 +68,7 @@ test('lane S from start to merge', () => {
   assert.deepStrictEqual(k.hub.issue.labels, ['bug']);
   assert.strictEqual(k.hub.title, 'Fix: the App crashes!');
   assert.match(k.hub.body, /^Fixed it\.\n\nVERDICT: approve\n\n\[implement\.md\]\(https:\/\/github\.com\/o\/r\/blob\/[0-9a-f]{40}\/work\/5\/implement\.md\) · .*\n\nCloses #5$/);
-  assert.deepStrictEqual(JSON.parse(k.git('show', 'origin/5-fix-the-app-crashes:.kitchen/log/5.json')).tokens, { dev: 24, reviewer: 30 });
+  assert.deepStrictEqual(k.log(), { issue: 5, date: k.log().date, lane: 'S', devRounds: 1, tokens: { dev: 24, reviewer: 30 }, overBudget: [] });
   assert.ok(k.hub.comments.every((c) => c.body.includes('<!-- roles -->')));
 });
 
@@ -98,24 +99,20 @@ test('lane L walks every role; the architect gets one conflict, then it parks', 
   assert.match(j.after('architect', 'handback', '1', 'too big, slice it'), /^SLICE 5$/);
 });
 
-test('with a trace, the taster judges last; its failure never holds up the item', () => {
-  const trace = { id: `int-${'a'.repeat(32)}`, kind: 'tool_call', actor: 'dev', tool_name: 'Bash', exit_code: 0, extra: { round: 1, input: 'ls', output: '' } };
-  const cook = () => {
-    const k = kitchen();
-    k.start('S'); k.dev(); k.after('dev', 'done', '1');
-    fs.mkdirSync(path.join(k.root, '.git/kitchen-traces')); fs.writeFileSync(path.join(k.root, '.git/kitchen-traces/5.jsonl'), `${JSON.stringify(trace)}\n`);
-    k.review('approve');
-    assert.match(k.after('reviewer', 'approve', '1'), /^NEXT roles:taster\n[\s\S]*SCORERS: .*tasting\/scorers\.md\nTRACE: .*5\.digest\.md\nDIFF: .*5\.diff$/);
-    return k;
-  };
-  const k = cook();
-  k.put('work/5/taste.md', '- bloat fail dev int-aaaaaaaa: too long\n- spec-gap pass\n');
-  assert.match(k.after('taster', 'done', '12'), /^FINISH/);
-  k.go('finish', k.wt);
-  const l = JSON.parse(k.git('show', 'origin/5-fix-the-app-crashes:.kitchen/log/5.json'));
-  assert.deepStrictEqual([l.scores.bloat.verdict, l.scores['spec-gap'].verdict, l.tokens.taster], ['fail', 'pass', 12]);
-  const j = cook();
-  assert.match(j.after('taster', 'done', '1'), /^FINISH/);
+test('finish saves the trace; a failure is one line and holds nothing up', () => {
+  const k = kitchen({ saved: 'TRACE NOT SAVED unreachable' });
+  k.start('S'); k.dev(); k.after('dev', 'done', '1'); k.review('approve'); k.after('reviewer', 'approve', '1');
+  assert.match(k.go('finish', k.wt), /^MERGED abc\nPR http:\/\/pr\/7\nTRACE NOT SAVED unreachable\nfindings/);
+  assert.deepStrictEqual(k.hub.saved, [k.wt.replace(/\\/g, '/'), '5']);
+});
+
+test('start and then answer is one dispatch, checked from where it began', () => {
+  const k = kitchen();
+  k.start('M');
+  assert.match(k.go('answer', k.wt, 'blue'), /^NEXT roles:ba[\s\S]*ANSWERS: blue$/);
+  assert.strictEqual(k.status().match(/ba round 1 dispatched/g).length, 1);
+  k.put('work/5/plan.md', 'x'); k.after('ba', 'done', '61727');
+  assert.match(k.status(), /ba round 1 61\.7K done OVER BUDGET/, 'plain token counts become K');
 });
 
 test('one fix round, then it parks with the findings and pushes the branch', () => {
@@ -218,7 +215,7 @@ test('checks: one run per state of the code, records do not count, uncommitted c
   const k = kitchen({ files: { 'run.js': "require('fs').appendFileSync(process.env.OUT, 'x'); console.log('hi'); process.exit(Number(process.env.CODE || 0));" } });
   k.start('S');
   const out = path.join(k.root, '..', 'count');
-  const go = (...env) => { let t = ''; const exit = checks.run([k.wt, '--', `OUT=${out}`, ...env, process.execPath, 'run.js'], { write: (s) => { t += s; } }); return [exit, t.split('\n')[0]]; };
+  const go = (...env) => { let t = ''; const exit = checks.run([k.wt, '--', `OUT=${out}`, ...env, process.execPath, 'run.js'], { write: (s) => { t += s; } }); return [exit, t.trimEnd().split('\n').pop()]; };
   const count = () => fs.readFileSync(out, 'utf8').length;
   assert.match(go()[1], /^PASS exit 0, \d+ s$/);
   k.put('work/5/implement.md', 'x'); k.git('add', '-A'); k.git('commit', '-q', '-m', 'records');
@@ -230,6 +227,19 @@ test('checks: one run per state of the code, records do not count, uncommitted c
   k.git('add', '-A'); k.git('commit', '-q', '-m', 'code');
   assert.ok(!/reused/.test(go()[1]));
   assert.deepStrictEqual([go('CODE=3')[0], go('CODE=3')[0]], [3, 3]);
-  assert.strictEqual(count(), 5);
+  assert.strictEqual(count(), 6, 'a failure is run again: its cause may be the machine');
   assert.throws(() => checks.run([k.wt, '--', 'rm', '-rf', 'x']), /not a check command/);
+});
+
+test('checks: another program behind the same name is another run', { skip: process.platform === 'win32' }, () => {
+  const k = kitchen({ files: { 'run.js': '' } });
+  k.start('S');
+  const venv = (n) => { const d = path.join(k.root, '..', n); fs.mkdirSync(d); fs.writeFileSync(path.join(d, 'python'), `#!/bin/sh\necho ${n}\n`, { mode: 0o755 }); return `PATH=${d}:${process.env.PATH}`; };
+  const go = (p) => { let t = ''; checks.run([k.wt, '--', p, 'python', 'x'], { write: (s) => { t += s; } }); return t; };
+  const [a, b] = [venv('one'), venv('two')];
+  const old = process.env.PATH;
+  try {
+    for (const [p, want] of [[a, /one/], [b, /two/]]) { process.env.PATH = p.slice(5); const t = go('X=1'); assert.match(t, want); assert.doesNotMatch(t, /reused/); }
+    assert.match(go('X=1'), /two[\s\S]*reused/);
+  } finally { process.env.PATH = old; }
 });

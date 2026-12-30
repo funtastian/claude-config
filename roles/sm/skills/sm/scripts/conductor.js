@@ -11,13 +11,12 @@ const os = require('node:os');
 const path = require('node:path');
 const gate = require('./merge-gate.js');
 const triage = require('./pr-triage.js');
-const TASTING = path.join(__dirname, '../../../../tasting');
+const bump = require('./bump.js');
 const tasting = require('../../../../tasting/skills/tasting/scripts/tasting.js');
-const trace = require('../../../../tasting/skills/tasting/scripts/trace.js');
 
 const MARK = '<!-- roles -->';
-const FILE = { ba: 'plan', explorer: 'explore', architect: 'design', dev: 'implement', tester: 'test', reviewer: 'review', taster: 'taste' };
-const STATUS = { ba: ['done', 'discovery'], explorer: ['done'], architect: ['done', 'handback'], dev: ['done', 'blocked', 'handback'], tester: ['pass', 'fail'], reviewer: ['approve', 'changes-requested'], taster: ['done'] };
+const FILE = { ba: 'plan', explorer: 'explore', architect: 'design', dev: 'implement', tester: 'test', reviewer: 'review' };
+const STATUS = { ba: ['done', 'discovery'], explorer: ['done'], architect: ['done', 'handback'], dev: ['done', 'blocked', 'handback'], tester: ['pass', 'fail'], reviewer: ['approve', 'changes-requested'] };
 const FIRST = { S: 'dev', M: 'ba', L: 'ba' };
 const MAX_FIXES = 1;
 const TRUSTED = ['OWNER', 'MEMBER', 'COLLABORATOR'];
@@ -67,14 +66,14 @@ const fixes = (it) => it.read('status.md').split(/^- \S+ (?:user objected|confli
 function dispatch(it, role, { k = Math.max(1, round(it, role)), mode, review, answers, conflict, problem } = {}) {
   it.commit(`status: #${it.n}`, `work/${it.n}`);
   const sha = it.git('rev-parse', 'HEAD').trim();
-  it.log(`${role} round ${k} dispatched at ${sha}`);
+  // Asked again before the role ran (`start`, then `answer`): still one dispatch, checked from where it began.
+  if (!it.read('status.md').trimEnd().split('\n').pop().includes(` ${role} round ${k} dispatched at `)) it.log(`${role} round ${k} dispatched at ${sha}`);
   const bug = /^labels: .*\bbug\b/m.test(it.read('status.md'));
   const p = [`NEXT roles:${role}`, `ISSUE: #${it.n} (spec: ${it.wt}/work/${it.n}/issue.md)`, `WORKTREE: ${it.wt}`];
   if (role === 'ba') p.push(`MODE: ${mode || (bug ? 'bug' : 'story')}`, `ANSWERS: ${answers || 'none'}`, ...(mode === 'revise' ? [`CONFLICT: ${conflict || 'none'}`] : []));
   if (role === 'architect') p.push(`MODE: ${bug ? 'tasks' : 'full'}`);
   if (['dev', 'tester', 'reviewer'].includes(role)) p.push(`BASE: ${it.head('base')}`);
   if (role === 'dev') p.push(`ROUND: ${k}   REVIEW: ${review || 'none'}`, `ANSWERS: ${answers || 'none'}`);
-  if (role === 'taster') p.push(`SCORERS: ${TASTING}/scorers.md`.replace(/\\/g, '/'), `TRACE: ${answers[0]}`, `DIFF: ${answers[1]}`);
   if (problem) p.push(`PROBLEM with your last run, fix it first: ${problem}`);
   return p.join('\n');
 }
@@ -124,16 +123,16 @@ function budget(it, role) {
 
 function after(it, role, status, tokens, detail) {
   if (!(STATUS[role] || []).includes(status) || !/^\d+(\.\d+)?$/.test(tokens || '')) throw new Error(`usage: after <worktree> <role> <status> <tokens in K>; ${role}: ${(STATUS[role] || ['unknown role']).join(', ')}`);
+  tokens = tasting.kilo(tokens);
   const sent = it.lines(new RegExp(`^- \\S+ ${role} round \\d+ dispatched at`)).pop();
   if (!sent) throw new Error(`${role} was not dispatched`);
   const k = round(it, role);
-  it.log(`${role} round ${k} ${tokens}K ${status}${Number(tokens) > budget(it, role) ? ' OVER BUDGET' : ''}`);
+  it.log(`${role} round ${k} ${tokens}K ${status}${tokens > budget(it, role) ? ' OVER BUDGET' : ''}`);
 
   let problem = null;
   if (!['blocked', 'handback'].includes(status)) {
     problem = verify(it, role, sent.split(' at ')[1].trim());
     const claim = role === 'tester' ? it.read('test.md').match(/^STATUS:\s*(\S+)\s*$/m) : role === 'reviewer' ? it.read('review.md').match(/^VERDICT:\s*(\S+)\s*$/m) : null;
-    if (!problem && role === 'taster' && !tasting.parseTaste(it.read('taste.md')).length) problem = 'taste.md has no verdict in the asked format';
     if (!problem && claim && claim[1] !== status) problem = `you returned ${status}, but your file says ${claim[1]}`;
     if (!problem && role === 'architect') {
       const c = it.read('design.md').match(/^Coverage: *(\d+)\/(\d+)/m);
@@ -143,7 +142,6 @@ function after(it, role, status, tokens, detail) {
   if (problem) {
     const before = it.lines(new RegExp(`^- \\S+ problem ${role} round ${k}:`)).length;
     it.log(`problem ${role} round ${k}: ${problem}`);
-    if (role === 'taster') return `FINISH ${it.wt}`; // an item never waits for its judge
     return before ? park(it, `${role}: ${problem}`) : dispatch(it, role, { k, problem, review: role === 'dev' && k > 1 ? lastReview(it) : null });
   }
   if (role !== 'dev') it.commit(`${FILE[role]}: #${it.n}${k > 1 ? ` round ${k}` : ''}`, `work/${it.n}`, ...(role === 'tester' ? changed(it, 'HEAD').work.map((c) => c.file) : []));
@@ -170,15 +168,10 @@ function after(it, role, status, tokens, detail) {
     case 'tester pass': return dispatch(it, 'reviewer', { k });
     case 'tester fail': return fix('test.md', section(it.read('test.md'), 'Failing tests'));
     case 'reviewer changes-requested': return fix('review.md', section(it.read('review.md'), 'Findings'));
-    case 'reviewer approve': {
-      const files = it.read('taste.md') ? null : judgeFiles(it);
-      return files ? dispatch(it, 'taster', { answers: files }) : `FINISH ${it.wt}`;
-    }
     default: return `FINISH ${it.wt}`;
   }
 }
 
-const judgeFiles = (it) => { const f = trace.digest(it.wt, it.n, it.head('base')); return f && f.map((x) => x.replace(/\\/g, '/')); };
 const lastReview = (it) => { const l = it.lines(/^- \S+ fix after /).pop(); return l ? `work/${it.n}/${l.split('after ')[1]}` : null; };
 
 // The user's words since the last park comment; the kitchen posts under the user's account, so its own comments carry MARK.
@@ -235,7 +228,6 @@ function start(root, repo, n, lane, flags, io) {
   const [, role, k] = last.match(/^- \S+ (\w+) round (\d+)/);
   const done = it.lines(new RegExp(`^- \\S+ ${role} round ${k} [\\d.]+K`)).pop();
   if (done && !it.lines(/^- \S+ parked: /).length && /approve/.test(done)) return `FINISH ${wt}`;
-  if (role === 'taster') return `FINISH ${wt}`;
   return dispatch(it, role, { k: Number(k), answers, review: role === 'dev' ? lastReview(it) : null });
 }
 
@@ -248,20 +240,9 @@ function prBody(it, sha) {
     decided && `## Decided for you\n${decided}`, files.join(' · '), `Closes #${it.n}`].filter(Boolean).join('\n\n');
 }
 
-function bumpPlugin(it) {
-  const f = path.join(it.wt, 'roles/.claude-plugin/plugin.json');
-  if (!fs.existsSync(f) || !it.git('diff', '--name-only', it.head('base'), 'HEAD', '--', 'roles').trim()) return;
-  const text = fs.readFileSync(f, 'utf8');
-  const v = (t) => JSON.parse(t).version;
-  if (v(text) !== v(it.git('show', `${it.head('base')}:roles/.claude-plugin/plugin.json`))) return;
-  const next = v(text).replace(/\d+$/, (x) => Number(x) + 1);
-  fs.writeFileSync(f, text.replace(`"${v(text)}"`, `"${next}"`));
-  it.commit(`roles ${next}`, 'roles/.claude-plugin/plugin.json');
-}
-
 function finish(it, run) {
-  bumpPlugin(it);
-  tasting.run(['log', it.wt, it.n]);
+  bump(it.wt, it.head('base'));
+  tasting.writeLog(it.wt, it.n);
   it.commit(`status: #${it.n}`, `work/${it.n}`, '.kitchen/log');
   const branch = it.head('branch');
   it.git('push', '-q', '-u', 'origin', branch);
@@ -274,6 +255,7 @@ function finish(it, run) {
       '-f', `base=${api(`repos/${it.repo}`).default_branch}`, '-F', `body=@${file}`]));
     it.comment(`PR: ${pr.html_url}`);
   }
+  const saved = run.save(it.wt, it.n);
   run.triage([it.repo, String(pr.number)]);
   let line;
   try { line = run.gate([it.repo, String(pr.number), it.n, it.lane]); } catch (e) { line = `HOLD the gate failed: ${e.message.split('\n')[0]}`; }
@@ -297,7 +279,7 @@ function finish(it, run) {
   const found = [['plan.md', 'Findings'], ...['explore.md', 'design.md', 'implement.md', 'test.md', 'review.md'].map((f) => [f, 'Out of scope'])]
     .map(([f, s]) => section(it.read(f), s).split('\n').filter((l) => /^- (?!none\b)/i.test(l)).join('\n')).filter(Boolean).join('\n');
   const over = it.lines(/OVER BUDGET$/).map((l) => l.replace(/^- \S+ /, ''));
-  return [line, `PR ${pr.html_url}`, ...over, ...(found && !line.startsWith('PENDING') ? ['findings to file:', found] : [])].join('\n');
+  return [line, `PR ${pr.html_url}`, ...(saved ? [saved] : []), ...over, ...(found && !line.startsWith('PENDING') ? ['findings to file:', found] : [])].join('\n');
 }
 
 function ciLog(it, api) {
@@ -310,7 +292,7 @@ function ciLog(it, api) {
 }
 
 function run(argv, io = {}) {
-  io = { sh, gh: (a) => sh('gh', a), now: () => new Date(), triage: triage.run, gate: gate.run, ...io };
+  io = { sh, gh: (a) => sh('gh', a), now: () => new Date(), triage: triage.run, gate: gate.run, save: tasting.save, ...io };
   const flags = { unattended: argv.includes('--unattended'), discovery: argv.includes('--discovery') };
   const [cmd, dir, ...a] = argv.filter((x) => x !== '--unattended' && x !== '--discovery');
   if (cmd === 'start') return start(dir, a[0], a[1], a[2], flags, io);
