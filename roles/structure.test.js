@@ -245,7 +245,7 @@ test('PO bootstrap stops unattended before creating the repo and sets origin sep
   const sm = fs.readFileSync(path.join(root, 'sm', 'skills', 'sm', 'SKILL.md'), 'utf8');
   assert.ok(sm.includes('(unattended: add `UNATTENDED: yes`)'));
   const un = read('sm/skills/sm/ref/unattended.md');
-  assert.ok(un.includes('ppend `bootstrap: <FINDINGS>` to the run file'));
+  assert.ok(un.includes('append `bootstrap: <FINDINGS>` to the run file'));
   assert.ok(un.includes('blocked at bootstrap: <reason>, needs you'));
   assert.ok(!(sm + un).includes('unattended: park with `needs-you`'));
 });

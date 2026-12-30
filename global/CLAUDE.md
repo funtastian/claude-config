@@ -51,7 +51,7 @@ Each repo of mine on GitHub is one of three kinds; set its kind's setup when the
 What each piece means:
 - **Project:** one user-owned GitHub Project per repo, same name, linked to it. Add every new issue (`gh project item-add`; needs the `project` token scope).
 - **PR CI:** `.github/workflows/ci.yml` runs the repo's real tests and build on `pull_request` and on push to `main` (concurrency cancel, read-only token, job timeout). Prove the commands pass locally before committing them. A new repo gets it in its bootstrap PR.
-- Merge only when CI is green. Public repos get a ruleset requiring the CI check; private repos on GitHub Free can't require checks (branch protection and rulesets need Pro), so there CI stays advisory and that rule is the gate.
+- Merge only when that CI is green. Public repos get a ruleset requiring the CI check; private repos on GitHub Free can't require checks (branch protection and rulesets need Pro), so there CI stays advisory and that rule is the gate.
 
 ## Recommend setup improvements and offer to implement them
 When a skill, hook, MCP server, subagent, plugin, setting or CLAUDE.md rule would improve the task at hand, or a friction keeps coming back (same manual step twice, repeated correction), recommend it:
