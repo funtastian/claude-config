@@ -12,7 +12,7 @@ const busy = { check_runs: [{ status: 'in_progress', conclusion: null }] };
 function fake(o = {}) {
   const calls = [];
   const docs = {
-    '.factory.json@base': '{"autoMerge": true, "hold": [{"name": "orders and risk limits", "paths": ["bot/risk.py", "bot/orders/"]}]}',
+    '.kitchen.json@base': '{"autoMerge": true, "hold": [{"name": "orders and risk limits", "paths": ["bot/risk.py", "bot/orders/"]}]}',
     'work/5/review.md@head': '# Review\nVERDICT: approve\n',
     'work/5/test.md@head': '# Test\nSTATUS: pass\n',
     ...o.docs,
@@ -20,7 +20,7 @@ function fake(o = {}) {
   const files = o.files || [f('bot/view.py')];
   const pull = {
     state: 'open', draft: false, mergeable: true, changed_files: files.length,
-    head: { sha: 'head', repo: { full_name: 'o/r' } }, base: { ref: 'main', repo: { full_name: 'o/r' } }, ...o.pull,
+    head: { sha: 'head', ref: '5-view', repo: { full_name: 'o/r' } }, base: { ref: 'main', repo: { full_name: 'o/r' } }, ...o.pull,
   };
   let updates = 0;
   const headCi = [...(o.ci || [green])];
@@ -30,6 +30,7 @@ function fake(o = {}) {
     if (p.endsWith('/update-branch')) { updates++; return '{}'; }
     if (args.includes('PUT')) return JSON.stringify(o.merge || { merged: true, sha: 'merged1' });
     if (p === 'repos/o/r') return JSON.stringify({ default_branch: 'main' });
+    if (p === 'repos/o/r/issues/5') return JSON.stringify({ labels: (o.labels || ['bug']).map((name) => ({ name })) });
     if (p === 'repos/o/r/commits/main') return JSON.stringify({ sha: 'base' });
     if (p === 'repos/o/r/pulls/7') return JSON.stringify({ ...pull, head: { ...pull.head, sha: pull.head.sha } });
     if (p.startsWith('repos/o/r/pulls/7/files')) return JSON.stringify([files]);
@@ -74,13 +75,13 @@ test('dry run never merges', () => {
 });
 
 test('a repo without opt-in holds', () => {
-  held({ docs: { '.factory.json@base': null } }, /^HOLD auto-merge is off/);
-  held({ docs: { '.factory.json@base': '{"autoMerge": "yes"}' } }, /^HOLD auto-merge is off/);
-  held({ docs: { '.factory.json@base': '{oops' } }, /^HOLD \.factory\.json is invalid/);
+  held({ docs: { '.kitchen.json@base': null } }, /^HOLD auto-merge is off/);
+  held({ docs: { '.kitchen.json@base': '{"autoMerge": "yes"}' } }, /^HOLD auto-merge is off/);
+  held({ docs: { '.kitchen.json@base': '{oops' } }, /^HOLD \.kitchen\.json is invalid/);
 });
 
 test('the config is read from the default branch, never from the PR', () => {
-  held({ docs: { '.factory.json@base': '{"autoMerge": false}', '.factory.json@head': '{"autoMerge": true}' } }, /auto-merge is off/);
+  held({ docs: { '.kitchen.json@base': '{"autoMerge": false}', '.kitchen.json@head': '{"autoMerge": true}' } }, /auto-merge is off/);
 });
 
 test('project-specific paths hold, by exact file and by folder', () => {
@@ -100,16 +101,20 @@ for (const [name, o, re, lane] of [
   ['a file dropped after the review', { reviewSha: 'old', reviewed: [f('bot/view.py'), f('bot/gone.py')] }, /changed after the review \(bot\/gone\.py\)/],
   ['a planned item run as lane S', { files: [f('bot/view.py'), f('work/5/plan.md')] }, /has a plan but was run as lane S/, 'S'],
   ['a large lane XS edit', { files: [f('bot/view.py', 'x', { changes: 11 })] }, /11 changed lines without a review/, 'XS'],
+  ['a new feature', { labels: ['story', 'ready'] }, /^HOLD new feature$/],
+  ['a tasting fix', { labels: ['chore', 'kitchen-review'] }, /changes how the kitchen works/],
+  ['an unlabeled issue', { labels: [] }, /not labeled bug or chore/],
+  ['another item\'s branch', { pull: { head: { sha: 'head', ref: '55-other', repo: { full_name: 'o/r' } } } }, /does not belong to #5/],
   ['a merge conflict', { pull: { mergeable: false } }, /merge conflict/],
   ['a draft', { pull: { draft: true } }, /draft/],
-  ['a fork', { pull: { head: { sha: 'head', repo: { full_name: 'x/r' } } } }, /fork/],
+  ['a fork', { pull: { head: { sha: 'head', ref: '5-view', repo: { full_name: 'x/r' } } } }, /fork/],
   ['another base branch', { pull: { base: { ref: 'dev', repo: { full_name: 'o/r' } } } }, /targets dev/],
   ['a closed PR', { pull: { state: 'closed', merged: true } }, /already merged/],
   ['a truncated file list', { pull: { changed_files: 9 } }, /too many files/],
 ]) test(`holds: ${name}`, () => held(o, re, lane));
 
-test('knowledge and record files may follow the review', () => {
-  assert.strictEqual(fake({ reviewSha: 'old', reviewed: [f('bot/view.py')], files: [f('bot/view.py'), f('CONTEXT.md'), f('work/5/status.md')] }).go(), 'MERGED merged1');
+test('record files may follow the review', () => {
+  assert.strictEqual(fake({ reviewSha: 'old', reviewed: [f('bot/view.py')], files: [f('bot/view.py'), f('.kitchen/log/5.json'), f('work/5/status.md'), f('work/4/plan.md')] }).go(), 'MERGED merged1');
 });
 
 test('a review survives moved lines, not edited ones', () => {
@@ -143,7 +148,7 @@ test('a branch that never catches up is not merged, and a held PR is not updated
 });
 
 test('liveProof: lanes M and L need proof from the running app, or a stated reason why not', () => {
-  const o = (live) => ({ docs: { '.factory.json@base': '{"autoMerge": true, "liveProof": true}', 'work/5/test.md@head': `STATUS: pass\n${live}\n` } });
+  const o = (live) => ({ docs: { '.kitchen.json@base': '{"autoMerge": true, "liveProof": true}', 'work/5/test.md@head': `STATUS: pass\n${live}\n` } });
   assert.strictEqual(fake(o('LIVE: pass')).go(), 'MERGED merged1');
   assert.strictEqual(fake(o('LIVE: n/a only a test changed')).go(), 'MERGED merged1');
   for (const bad of ['', 'LIVE: fail', 'LIVE: n/a', 'LIVE: pass | fail | n/a <reason>']) held(o(bad), /no proof from the running app/);
@@ -181,7 +186,7 @@ test('held categories by path', () => {
     'auth, security or secrets': ['src/auth/index.ts', 'app/LoginForm.tsx', '.env.example', 'lib/user_permissions.py'],
     'database migration or data deletion': ['db/migrations/001_init.py', 'schema/users.sql', 'prisma/schema.prisma'],
     dependencies: ['package.json', 'web/package-lock.json', 'requirements.lock', 'requirements-dev.txt', 'pyproject.toml', 'pom.xml', 'go.sum'],
-    'CI or factory rules': ['.github/workflows/ci.yml', 'CLAUDE.md', '.claude/settings.json', '.factory.json', 'roles/dev/agent.md', 'hooks/guard.js'],
+    'CI or kitchen rules': ['.github/workflows/ci.yml', 'CLAUDE.md', '.claude/settings.json', '.kitchen.json', 'roles/dev/agent.md', 'hooks/guard.js'],
   };
   for (const [reason, paths] of Object.entries(cases)) for (const p of paths) assert.deepStrictEqual(holds([f(p)]), [`${reason} (${p})`], p);
 });
@@ -204,7 +209,7 @@ test('context lines do not count, only changed ones', () => {
 });
 
 test('renaming a held file away is held; a missing diff is held', () => {
-  assert.match(holds([f('x.py', 'y', { status: 'renamed', previous_filename: '.github/x.py' })])[0], /CI or factory/);
+  assert.match(holds([f('x.py', 'y', { status: 'renamed', previous_filename: '.github/x.py' })])[0], /CI or kitchen/);
   assert.match(holds([f('big.py', '', { patch: undefined, changes: 9000 })])[0], /no diff/);
   assert.deepStrictEqual(holds([f('b.py', '', { patch: undefined, changes: 0, status: 'renamed', previous_filename: 'a.py' })]), []);
   assert.deepStrictEqual(holds([f('pkg/__init__.py', '', { patch: undefined, changes: 0, status: 'added' })]), []);

@@ -116,7 +116,7 @@ test('SM lane L runs Explorer and Architect, hands back to BA once, no bridge', 
 
 test('third-party attribution for architect sources', () => {
   const tp = fs.readFileSync(path.join(root, 'THIRD_PARTY.md'), 'utf8');
-  for (const w of ['code-architect', 'code-explorer', 'codebase-design', 'domain-modeling', 'analyze']) assert.ok(tp.includes(w), w);
+  for (const w of ['code-architect', 'code-explorer', 'codebase-design', 'analyze']) assert.ok(tp.includes(w), w);
   for (const f of ['design.md', 'seams.md']) {
     assert.ok(fs.readFileSync(path.join(root, 'architect', 'ref', f), 'utf8').split('\n')[0].startsWith('<!--'), f);
   }
@@ -153,7 +153,7 @@ test('SM unattended runs: every ask point parks with a comment, attended asks st
   const readme = fs.readFileSync(path.join(root, '..', 'README.md'), 'utf8');
   assert.match(readme, /\/ralph-loop:ralph-loop "\/roles:sm next unattended" --max-iterations \d+ --completion-promise "BACKLOG EMPTY"/);
   assert.match(readme, /needs-you/);
-  assert.match(readme, /\*\*Off by default\.\*\* A repo opts in with `\.factory\.json`/);
+  assert.match(readme, /\*\*Off by default\.\*\* A repo opts in with `\.kitchen\.json`/);
 });
 
 test('README token budget: lane blocks, roles, budgets, counts, sources', () => {
@@ -310,25 +310,16 @@ test('SM unattended runs dispatch every role in the foreground', () => {
   assert.match(section, /`cd` back to the repo root before the pass ends/);
 });
 
-// R9: knowledge candidates into CONTEXT.md
 function read(rel) {
   return fs.readFileSync(path.join(root, rel), 'utf8').replace(/\r\n/g, '\n');
 }
 
-for (const role of ['ba', 'architect', 'dev', 'tester', 'reviewer']) {
-  test(`${role} writes ## Knowledge candidates without asking`, () => {
-    const t = read(`${role}/agent.md`) + (role === 'architect' ? read('architect/ref/design.md') : '');
-    assert.ok(t.includes('## Knowledge candidates'), 'section named');
-    assert.match(t, /term or rule/i);
-    assert.match(t, /one-line definition/i);
-    assert.match(t, /where (it was )?seen/i);
-    assert.match(t, /never ask|do not ask|without asking/i);
-  });
-}
-
-for (const role of ['explorer', 'po']) {
-  test(`${role} has no knowledge candidates section`, () => {
-    assert.ok(!read(`${role}/agent.md`).includes('Knowledge candidates'));
+for (const role of ['ba', 'explorer', 'architect', 'dev', 'tester', 'reviewer']) {
+  test(`${role} reports friction and keeps no glossary notes`, () => {
+    const t = read(`${role}/agent.md`);
+    assert.match(t, /tasting\/friction\.md/);
+    assert.match(t, /## Friction/);
+    assert.ok(!t.includes('Knowledge candidates'));
   });
 }
 
@@ -338,29 +329,17 @@ for (const role of ['ba', 'architect', 'explorer', 'tester', 'reviewer', 'dev'])
   });
 }
 
-test('SM collects knowledge candidates once after approve, before the PR', () => {
-  const t = read('sm/skills/sm/SKILL.md');
-  const i = t.indexOf('## 6. Hand over for merge');
-  const sec = t.slice(t.indexOf('Knowledge candidates'), i);
-  assert.ok(t.includes('Knowledge candidates'));
-  assert.ok(t.indexOf('Knowledge candidates') < t.indexOf('Open the PR'), 'before opening PR');
-  for (const re of [/at most 5|up to 5|max(imum)? 5/i, /accept, keep or reject/i, /one numbered question/i,
-    /duplicate/i, /already in CONTEXT\.md/i, /BA, Architect, Dev, Tester, Reviewer/, /not mentioned/i,
-    /appended? to CONTEXT\.md/i, /commit/i, /unattended/i, /comment/i, /never park|not park|no park/i, /lane XS/i]) {
-    assert.match(sec, re, String(re));
-  }
-});
-
-test('SM knowledge step: no question after changes-requested, parked, or when no candidates remain; unattended lists all as kept', () => {
-  const t = read('sm/skills/sm/SKILL.md');
-  const sec = t.slice(t.indexOf('## 5b.'), t.indexOf('## 6. Hand over for merge'));
-  assert.ok(sec.length > 0, '5b exists');
-  assert.match(sec, /never after `changes-requested`, never when parked/);
-  assert.match(sec, /None left: no question, go to step 6/);
-  assert.match(sec, /Unattended: never ask, never park/);
-  assert.match(sec, /every candidate as kept/);
-  assert.match(sec, /No accepted candidate: CONTEXT\.md is not changed/);
-  assert.match(sec, /Create the file if missing/);
+test('tasting has its own directory and workflow; the SM only logs, sweeps and starts it', () => {
+  assert.ok(plugin.skills.includes('./tasting/skills/'));
+  const t = read('tasting/skills/tasting/SKILL.md');
+  assert.strictEqual(frontmatter(path.join(root, 'tasting/skills/tasting/SKILL.md'))['disable-model-invocation'], 'true');
+  for (const w of ['NOT DUE', 'NOTHING REPEATED', 'OPEN REVIEW', 'PAUSED', 'FIX <type>', 'UNDO <issue>']) assert.ok(t.includes(w), w);
+  assert.match(t, /always waits for the user's merge/);
+  assert.match(t, /never names, code or notes from R/);
+  const sm = read('sm/skills/sm/SKILL.md');
+  for (const c of ['sweep <WT> <n>', 'log <WT> <n>', 'rank <repo root>']) assert.ok(sm.includes(`tasting.js ${c}`), c);
+  assert.match(sm.slice(sm.indexOf('## 12. Tasting')), /dispatch `roles:worker`/);
+  assert.match(sm, /`from-kitchen`, never `ready`/);
 });
 
 test('no plan gate: the BA decides, the SM shows the decisions and goes on, approved is set by the user only', () => {
@@ -386,22 +365,21 @@ test('PR triage runs on open, on hold and once per next run', () => {
   assert.match(sm, /never a task: do not fix or merge a PR because of it/);
 });
 
-test('factory skills: listed, user-invoked, attributed, reachable from the roles', () => {
-  assert.ok(plugin.skills.includes('./factory/skills/'));
+test('kitchen skills: listed, user-invoked, attributed, reachable from the roles', () => {
+  assert.ok(plugin.skills.includes('./kitchen/skills/'));
   for (const n of ['create-verification-skill', 'correct', 'eval-prompt']) {
-    const file = path.join(root, 'factory', 'skills', n, 'SKILL.md');
+    const file = path.join(root, 'kitchen', 'skills', n, 'SKILL.md');
     const fm = frontmatter(file);
     assert.strictEqual(fm.name, n);
     assert.strictEqual(fm['disable-model-invocation'], 'true');
-    const t = read(`factory/skills/${n}/SKILL.md`);
+    const t = read(`kitchen/skills/${n}/SKILL.md`);
     assert.match(t, /Adapted from cursor\/plugins \(pstack/);
     assert.ok(t.split(/\s+/).length < 900, `${n} is short`);
-    assert.ok(read('THIRD_PARTY.md').includes(`factory/skills/${n}/SKILL.md`));
+    assert.ok(read('THIRD_PARTY.md').includes(`kitchen/skills/${n}/SKILL.md`));
   }
   assert.ok(fs.existsSync(path.join(root, 'licenses', 'pstack.MIT.txt')));
   assert.match(read('tester/agent.md'), /\.claude\/skills\/verify-\*\/SKILL\.md/);
-  assert.match(read('dev/agent.md'), /Make \.\.\. impossible.*factory\/skills\/correct\/SKILL\.md/);
-  assert.match(read('sm/skills/sm/SKILL.md'), /Make <mistake> impossible/);
+  assert.match(read('dev/agent.md'), /Make \.\.\. impossible.*kitchen\/skills\/correct\/SKILL\.md/);
 });
 
 test('merge gate: the script decides, every outcome is handled, held categories are listed', () => {
@@ -409,8 +387,8 @@ test('merge gate: the script decides, every outcome is handled, held categories 
   const sec = sm.slice(sm.indexOf('## 6b. Merge gate'), sm.indexOf('## 7. Lane XS'));
   assert.match(sec, /merge-gate\.js R <pr> <n> <lane>/);
   assert.match(sec, /never merge any other way/);
-  for (const w of ['`MERGED <sha>`', '`HOLD <reasons>`', '`PENDING <reason>`', 'non-zero exit', '.factory.json', 'needs-you']) assert.ok(sec.includes(w), w);
-  for (const w of ['auth, security and secrets', 'database migrations and data deletion', 'dependencies', 'CI and factory rules']) assert.ok(sec.includes(w), w);
+  for (const w of ['`MERGED <sha>`', '`HOLD <reasons>`', '`PENDING <reason>`', 'non-zero exit', '.kitchen.json', 'needs-you']) assert.ok(sec.includes(w), w);
+  for (const w of ['auth, security and secrets', 'database migrations and data deletion', 'dependencies', 'CI and kitchen rules', 'new features']) assert.ok(sec.includes(w), w);
 });
 
 // #67: shared lean standard

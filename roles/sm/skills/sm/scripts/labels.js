@@ -22,6 +22,8 @@ const STANDARD = [
   { name: 'triage:needs-fix', color: 'd73a4a', description: 'PR: CI failed or merge conflict' },
   { name: 'triage:waiting', color: 'ededed', description: 'PR: draft, or CI is running' },
   { name: 'triage:auto-merge', color: '0e8a16', description: 'PR: low risk, the merge gate decides' },
+  { name: 'from-kitchen', color: 'fef2c0', description: 'Filed by the kitchen; waits for your ready label' },
+  { name: 'kitchen-review', color: 'fbca04', description: 'Improves how the kitchen works; you merge it' },
   { name: 'epic', color: 'ededed', description: 'Tracker, not a work item' },
   { name: 'human-step', color: 'bfd4f2', description: 'Has a step only the user can do; unattended runs skip it' },
 ];

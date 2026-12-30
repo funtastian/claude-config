@@ -1,0 +1,19 @@
+{
+ "issue": 72,
+ "date": "2026-12-30T09:10:28.479Z",
+ "lane": "L",
+ "devRounds": 2,
+ "tokens": {
+  "reviewer": 152,
+  "dev": 38
+ },
+ "friction": [
+  {
+   "type": "rework",
+   "cost": "medium",
+   "role": "sm",
+   "note": "2 dev rounds"
+  }
+ ],
+ "backfill": true
+}

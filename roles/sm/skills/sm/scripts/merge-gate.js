@@ -2,7 +2,7 @@
 // Usage: node merge-gate.js <owner/repo> <pr> <issue> <lane: XS|S|M|L> [--dry-run]
 // Squash-merges the PR only when every check below passes. Prints exactly one line:
 //   MERGED <sha> | HOLD <reason>; <reason> | PENDING <reason> (run it again) | with --dry-run: WOULD MERGE <sha>, WOULD UPDATE <reason>
-// Opt-in: `.factory.json` on the default branch, so a PR cannot loosen its own gate: {"autoMerge": true, "liveProof": false, "hold": [{"name": "...", "paths": ["dir/", "file"]}]}.
+// Opt-in: `.kitchen.json` on the default branch, so a PR cannot loosen its own gate: {"autoMerge": true, "liveProof": false, "hold": [{"name": "...", "paths": ["dir/", "file"]}]}.
 // Anything unclear holds. gh api (REST) only.
 const { execFileSync } = require('node:child_process');
 
@@ -21,12 +21,12 @@ const SECURITY_WORDS = new Set(['auth', 'authn', 'authz', 'oauth', 'login', 'sec
   'permission', 'permissions', 'password', 'passwords', 'jwt', 'encryption']);
 const MIGRATION_WORDS = new Set(['migration', 'migrations', 'migrate', 'alembic', 'flyway', 'liquibase']);
 const MANIFESTS = /(^|\/)(package(-lock)?\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?|pyproject\.toml|poetry\.lock|uv\.lock|pipfile(\.lock)?|setup\.(py|cfg)|[^/]*requirements[^/]*\.(txt|in|lock)|requirements\/[^/]+|pom\.xml|build\.gradle(\.kts)?|libs\.versions\.toml|gradle\.lockfile|go\.(mod|sum)|cargo\.(toml|lock)|gemfile(\.lock)?|composer\.(json|lock)|pubspec\.(yaml|lock)|[^/]+\.csproj)$/i;
-const FACTORY = /(^|\/)(\.github|\.gitlab|\.circleci|\.claude|\.claude-plugin|\.husky)\/|(^|\/)(claude\.md|agents\.md|\.factory\.json|\.gitlab-ci\.yml|jenkinsfile|\.pre-commit-config\.yaml)$|^(roles|hooks)\//i;
+const RULES = /(^|\/)(\.github|\.gitlab|\.circleci|\.claude|\.claude-plugin|\.husky)\/|(^|\/)(claude\.md|agents\.md|\.kitchen\.json|\.gitlab-ci\.yml|jenkinsfile|\.pre-commit-config\.yaml)$|^(roles|hooks)\//i;
 
 const SECURITY_TEXT = /passw(or)?d|secret|credential|api[_-]?key|private[_-]?key|access[_-]?token|auth[_-]?token|bearer\s|\bjwt\b|\beval\s*\(/i;
 const DATA_TEXT = /\b(drop|alter)\s+(table|column|database|schema|index)\b|\btruncate\s+(table\s+)?\w|\bdelete\s+from\b|\brmtree\s*\(|\bos\.(remove|unlink|rmdir)\s*\(|\.unlink\s*\(|\bfs\.(promises\.)?(rm|unlink|rmdir)(sync)?\s*\(|\bunlinksync\s*\(|\brmsync\s*\(|\bfiles\.delete|\bdeletemany\b|\bdeleteall\b/i;
 
-const isRecord = (p) => p.startsWith('work/');
+const isRecord = (p) => p.startsWith('work/') || p.startsWith('.kitchen/log/');
 const isText = (p) => /\.(md|markdown|txt|rst|adoc)$/i.test(p);
 const isTest = (p) => /(^|\/)(tests?|__tests__|spec|fixtures)\/|(^|\/)test_[^/]+$|[._-](test|spec)\.[^./]+$|(^|\/)conftest\.py$/i.test(p);
 const signedLines = (patch) => patch.split('\n').filter((l) => /^[+-]/.test(l));
@@ -50,7 +50,7 @@ function holds(files, extra = []) {
   for (const f of files) {
     if (isRecord(f.filename) && (!f.previous_filename || isRecord(f.previous_filename))) continue;
     for (const p of [f.filename, f.previous_filename].filter(Boolean)) {
-      if (FACTORY.test(p)) add('CI or factory rules', p);
+      if (RULES.test(p)) add('CI or kitchen rules', p);
       if (MANIFESTS.test(p)) add('dependencies', p);
       if (/(^|\/)\.env/i.test(p) || (!isText(p) && hasWord(p, SECURITY_WORDS))) add('auth, security or secrets', p);
       if (/\.sql$|(^|\/)schema\.prisma$/i.test(p) || (!isText(p) && hasWord(p, MIGRATION_WORDS))) add('database migration or data deletion', p);
@@ -67,6 +67,14 @@ function holds(files, extra = []) {
     if (DATA_TEXT.test(text)) add('database migration or data deletion', f.filename);
   }
   return [...hits].map(([reason, file]) => `${reason} (${file})`);
+}
+
+// Only bug fixes and chores may merge by themselves.
+function issueHolds(labels) {
+  const has = (n) => labels.some((l) => l.name.toLowerCase() === n);
+  if (has('kitchen-review')) return ['changes how the kitchen works'];
+  if (has('story')) return ['new feature'];
+  return has('bug') || has('chore') ? [] : ['the issue is not labeled bug or chore'];
 }
 
 function parseConfig(text) {
@@ -109,11 +117,11 @@ function evaluate(repo, pr, issue, lane, gh) {
   const { get, list, file, ci } = reader(repo, gh);
   const base = get(`repos/${repo}`).default_branch;
   const baseSha = get(`repos/${repo}/commits/${base}`).sha;
-  const raw = file('.factory.json', baseSha);
-  if (raw === null) return { hold: ['auto-merge is off in this repo (no .factory.json on the default branch)'] };
+  const raw = file('.kitchen.json', baseSha);
+  if (raw === null) return { hold: ['auto-merge is off in this repo (no .kitchen.json on the default branch)'] };
   let config;
-  try { config = parseConfig(raw); } catch (e) { return { hold: [`.factory.json is invalid: ${e.message}`] }; }
-  if (!config.autoMerge) return { hold: ['auto-merge is off in this repo (.factory.json)'] };
+  try { config = parseConfig(raw); } catch (e) { return { hold: [`.kitchen.json is invalid: ${e.message}`] }; }
+  if (!config.autoMerge) return { hold: ['auto-merge is off in this repo (.kitchen.json)'] };
 
   const p = get(`repos/${repo}/pulls/${pr}`);
   const sha = p.head.sha;
@@ -127,6 +135,8 @@ function evaluate(repo, pr, issue, lane, gh) {
   const files = list(`repos/${repo}/pulls/${pr}/files?per_page=100`);
   if (files.length !== p.changed_files || files.length >= MAX_FILES) hold.push('too many files to check');
   hold.push(...holds(files, config.hold));
+  if (!p.head.ref.startsWith(`${issue}-`)) hold.push(`branch ${p.head.ref} does not belong to #${issue}`);
+  hold.push(...issueHolds(get(`repos/${repo}/issues/${issue}`).labels));
 
   const work = `work/${issue}`;
   if (lane === 'XS') {
@@ -139,7 +149,7 @@ function evaluate(repo, pr, issue, lane, gh) {
       const [last] = get(`repos/${repo}/commits?path=${work}/review.md&sha=${sha}&per_page=1`);
       if (last.sha !== sha) {
         const reviewed = get(`repos/${repo}/compare/${baseSha}...${last.sha}`).files;
-        const late = patchDiffers(reviewed, files, (n) => n.startsWith(`${work}/`) || n === 'CONTEXT.md');
+        const late = patchDiffers(reviewed, files, isRecord);
         if (reviewed.length >= COMPARE_MAX) hold.push('too many files to compare with the review');
         else if (late) hold.push(`changed after the review (${late})`);
       }
@@ -198,7 +208,7 @@ function run(argv, { gh = defaultGh, sleep = defaultSleep, now = Date.now } = {}
   return `MERGED ${m.sha}`;
 }
 
-module.exports = { holds, parseConfig, ciState, reader, run };
+module.exports = { holds, issueHolds, isRecord, parseConfig, ciState, reader, run };
 
 if (require.main === module) {
   try {

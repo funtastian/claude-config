@@ -2,7 +2,7 @@
 // Usage: node pr-triage.js <owner/repo> [pr] [--dry-run]
 // Sets one `triage:` label and one comment per open PR; prints one line each, the user's first. Never merges or closes. gh api (REST) only.
 const { execFileSync } = require('node:child_process');
-const { holds, parseConfig, reader } = require('./merge-gate.js');
+const { holds, issueHolds, isRecord, parseConfig, reader } = require('./merge-gate.js');
 
 const MARK = '<!-- roles:triage -->';
 const TRUSTED = ['OWNER', 'MEMBER', 'COLLABORATOR'];
@@ -14,8 +14,10 @@ const NEXT = {
   'auto-merge': 'Low risk: the merge gate merges it once every check passes.',
 };
 
-function classify({ pr, files, ci, config }) {
+// issueLabels: null when the branch names no issue.
+function classify({ pr, files, ci, config, issueLabels }) {
   const why = holds(files, config.hold);
+  why.push(...(issueLabels ? issueHolds(issueLabels) : ['no issue number in the branch name']));
   if (files.length !== pr.changed_files) why.push('too many files to check');
   const outside = !pr.head.repo || pr.head.repo.full_name !== pr.base.repo.full_name;
   if (outside) why.push('comes from a fork');
@@ -29,7 +31,7 @@ function classify({ pr, files, ci, config }) {
   else if (ci === 'pending') { next = 'waiting'; problems.push('CI is running'); }
   else if (risk === 'high') next = 'needs-you';
   else if (!config.autoMerge) { next = 'needs-you'; problems.push('auto-merge is off in this repo'); }
-  const lines = files.filter((f) => !f.filename.startsWith('work/')).reduce((n, f) => n + f.changes, 0);
+  const lines = files.filter((f) => !isRecord(f.filename)).reduce((n, f) => n + f.changes, 0);
   return { risk, next, why, problems, lines, outside };
 }
 
@@ -43,14 +45,16 @@ function run(argv, gh = defaultGh) {
   const [repo, only] = argv.filter((a) => a !== '--dry-run');
   if (!/^[^/\s]+\/[^/\s]+$/.test(repo || '') || (only && !/^\d+$/.test(only))) throw new Error('usage: pr-triage.js <owner/repo> [pr] [--dry-run]');
   const { get, list, file, ci } = reader(repo, gh);
-  const raw = file('.factory.json', get(`repos/${repo}`).default_branch);
+  const raw = file('.kitchen.json', get(`repos/${repo}`).default_branch);
   const config = raw === null ? { autoMerge: false, hold: [] } : parseConfig(raw);
   const numbers = only ? [Number(only)] : list(`repos/${repo}/pulls?state=open&per_page=100`).map((p) => p.number);
   const rows = [];
   for (const n of numbers) {
     const pr = get(`repos/${repo}/pulls/${n}`); // the list has no mergeable or changed_files
     if (pr.state !== 'open') continue;
-    const t = classify({ pr, files: list(`repos/${repo}/pulls/${n}/files?per_page=100`), ci: ci(pr.head.sha), config });
+    const issue = (pr.head.ref.match(/^(\d+)-/) || [])[1];
+    const issueLabels = issue ? get(`repos/${repo}/issues/${issue}`).labels : null;
+    const t = classify({ pr, issueLabels, files: list(`repos/${repo}/pulls/${n}/files?per_page=100`), ci: ci(pr.head.sha), config });
     rows.push({ n, title: pr.title, ...t });
     if (dry) continue;
     const want = `triage:${t.next}`;

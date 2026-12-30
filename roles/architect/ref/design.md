@@ -1,4 +1,4 @@
-<!-- Adapted from anthropics/claude-plugins-official (feature-dev code-architect), Apache-2.0, Anthropic; mattpocock/skills (engineering/domain-modeling glossary format), MIT, (c) 2026 Matt Pocock; and github/spec-kit (analyze, coverage check), MIT, (c) GitHub, Inc. Modified. See roles/THIRD_PARTY.md. -->
+<!-- Adapted from anthropics/claude-plugins-official (feature-dev code-architect), Apache-2.0, Anthropic; and github/spec-kit (analyze, coverage check), MIT, (c) GitHub, Inc. Modified. See roles/THIRD_PARTY.md. -->
 # design.md: template and rules
 
 The Dev reads this plus plan.md and builds exactly it. It must be enough on its own: file names, function names, order. No code bodies.
@@ -17,8 +17,8 @@ Trade-offs: <leverage, locality, risk, cost>
 ## Decision
 Option <X>, because <2 to 4 lines: depth, locality, seam placement, fit>.
 Rejected: <option and one-line reason each>.
-## Knowledge candidates
-<see below; omit if none>
+## Friction
+- <type> (<small|medium|large>): <one line>; omit if none
 ## Tasks
 1. <imperative, one red → green slice> | files: <paths> | covers: AC1, AC2
 2. ...
@@ -40,11 +40,3 @@ Mode `tasks`: Constraints, Tasks, Coverage, Out of scope only.
 
 ## Handback
 Only when a constraint makes a criterion impossible or two criteria contradict (not for taste or a hard task): no design.md; CONFLICT names the criteria and constraint with file:line, e.g. `AC2 requires X but src/a.js:40 only allows Y`.
-
-## Knowledge candidates (terms for CONTEXT.md)
-Only words specific to this project's domain, not general programming terms. Format, one per term, opinionated:
-```
-**Order**: <one or two sentences: what it is>
-_Avoid_: Purchase, transaction
-```
-Bold other terms inside a definition. Rules too (short bold name, the rule as definition). Each entry has a term or rule, a one-line definition, and where it was seen. Never ask the user; you do not edit CONTEXT.md.

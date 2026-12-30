@@ -64,6 +64,15 @@ test('unattended: an outsider\'s issue waits until a collaborator labels it read
   assert.strictEqual(pickNext([by('NONE', ['bug'])]).number, 1);
 });
 
+test('unattended: an issue the kitchen filed itself waits for ready or approved', () => {
+  const own = (labels, body = '') => pickNext([{ ...issue(1, labels), body }], true);
+  assert.strictEqual(own(['chore', 'from-kitchen']), null);
+  assert.strictEqual(own(['chore'], 'x\nFound while working on #3.'), null);
+  assert.strictEqual(own(['chore', 'from-kitchen', 'ready']).number, 1);
+  assert.strictEqual(own(['chore', 'from-kitchen', 'approved']).number, 1);
+  assert.strictEqual(pickNext([issue(1, ['chore', 'from-kitchen'])]).number, 1);
+});
+
 test('an issue blocked by an open issue is skipped', () => {
   const picked = pickNext([
     issue(5, ['story', 'prio:1'], { body: 'Blocked by #3, #9' }),

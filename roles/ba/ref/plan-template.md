@@ -26,8 +26,8 @@ Business side only: **no approach, no tasks, no file list.** The Dev (lane M) or
 <numbered, as in clarify.md section 3; the criteria above follow these choices; omit if none>
 ## Assumptions
 - <small choice you made, with the default taken; or "none">
-## Knowledge candidates
-- <term or rule>: <one-line definition> (seen: <where>); omit the section if none
+## Friction
+- <type> (<small|medium|large>): <one line>; omit the section if none
 ## Answers
 <decision -> the user's answer, one line each; omit if there is none>
 ```

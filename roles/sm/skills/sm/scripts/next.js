@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Usage: node next.js <owner/repo> [unattended]  (unattended also skips human-step items, and issues by outsiders not labeled `ready`)
+// Usage: node next.js <owner/repo> [unattended]  (unattended also skips human-step items, and issues without `ready` that the kitchen or an outsider opened)
 // Prints the next issue to work on, or exactly "BACKLOG EMPTY". GitHub access: gh api (REST) only.
 const { execFileSync } = require('node:child_process');
 
@@ -32,6 +32,8 @@ function pickNext(issues, unattended = false) {
     if (unattended && names(i).includes('human-step')) return false;
     // Anyone can open an issue in a public repo; only collaborators can label it.
     if (unattended && i.author_association && !TRUSTED.includes(i.author_association) && !names(i).includes('ready')) return false;
+    // The kitchen must not feed itself. Issues it filed before `from-kitchen` existed are known by their text.
+    if (unattended && !approved && !names(i).includes('ready') && (names(i).includes('from-kitchen') || /^Found while working on #\d+/m.test(i.body || ''))) return false;
     return !blockers(i.body).some((n) => n !== i.number && open.has(n));
   });
   const key = (i) => {
