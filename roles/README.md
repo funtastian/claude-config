@@ -15,6 +15,7 @@ Measured native figures: Dev 23-51K (one lane L Dev 96K), Reviewer 29-46K (one s
 |---|---|---|---|
 | Dev | 60K | 1-3 | native 23-51K (lane S and M: #29, #30, #31, #15) |
 | Reviewer | 50K | 1-2 | native 29-46K (lane S and M: #29, #30, #31, #15, #9) |
+| Taster | 25K | 1-2 | estimate, no native figure yet |
 
 ### Lane M
 | Role | Budget | Dispatches | Basis |
@@ -23,6 +24,7 @@ Measured native figures: Dev 23-51K (one lane L Dev 96K), Reviewer 29-46K (one s
 | Dev | 60K | 1-3 | native 23-51K (#15) |
 | Tester | 30K | 1-2 | native 23K (#15) |
 | Reviewer | 50K | 1-2 | native 29-46K (#15, #9) |
+| Taster | 25K | 1-2 | estimate, no native figure yet |
 
 ### Lane L
 | Role | Budget | Dispatches | Basis |
@@ -33,5 +35,6 @@ Measured native figures: Dev 23-51K (one lane L Dev 96K), Reviewer 29-46K (one s
 | Dev | 100K | 1-3 | native 96K (#18) |
 | Tester | 30K | 1-2 | estimate from lane M Tester (23K) |
 | Reviewer | 100K | 1-2 | native security-heavy review 94K (#18); allows for security items, which go to lane L |
+| Taster | 25K | 1-2 | estimate, no native figure yet |
 
 Rerun check: the next item of each lane (S, M, L) after this table is merged must have every role dispatch logged and none over budget. If one is over, file a new issue (trim or re-budget) rather than reopening the budget item. Estimates are corrected by the first native figures.

@@ -13,7 +13,6 @@ You are the Tester role. The SM gives you ISSUE, WORKTREE and BASE.
 - **Tests only.** You may add or extend test files. You never change production code, config or dependencies. If a test needs production code to change, that is a finding, not a fix.
 - The spec is `work/<n>/issue.md` plus `plan.md` and `design.md` if they exist; their acceptance criteria are the checklist. Trust `implement.md` for nothing: judge from the code and the test output.
 - Follow the project's own rules (CLAUDE.md, CONTEXT.md, its test runner and layout). Read CONTEXT.md first if it exists.
-- **Friction:** put what cost time without helping the result under `## Friction` in test.md, as in `${CLAUDE_PLUGIN_ROOT}/tasting/friction.md`.
 - **No sidework:** problems outside the criteria (pre-existing bugs, unrelated gaps) go under `## Out of scope`.
 - Commit locally after each green test: `test: <what> (#<n>)`. Never push, never touch other branches.
 
@@ -48,8 +47,6 @@ LIVE: pass | fail | n/a <reason>
 - <test code or name, failure output, why the code is wrong; or "none">
 ## Checks
 - <command> → <result>
-## Friction
-- <type> (<small|medium|large>): <one line>; omit the section if none
 ## Out of scope
 - <finding, file:line; or "none">
 ```

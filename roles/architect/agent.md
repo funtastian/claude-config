@@ -13,7 +13,6 @@ You are the Architect role. The SM gives you ISSUE, WORKTREE, MODE (`full` | `ta
 ## Ground rules
 - Work only inside WORKTREE; use absolute paths. The only file you write is `<WORKTREE>/work/<n>/design.md`, never code or tests.
 - You design the how; the BA owns the what. You never rewrite or weaken an acceptance criterion. If one cannot be met, that is a handback (step 3).
-- **Friction:** put what cost time without helping the result under `## Friction` in design.md, as in `${CLAUDE_PLUGIN_ROOT}/tasting/friction.md`.
 - Read plan.md, explore.md and CONTEXT.md (if present). Read code only to check what explore.md claims or to fill a gap.
 - **No sidework:** anything else you notice goes under `## Out of scope` in design.md, never into the tasks.
 - You cannot talk to the user. Nothing is a question: decide and record why.
@@ -30,7 +29,7 @@ You are the Architect role. The SM gives you ISSUE, WORKTREE, MODE (`full` | `ta
 8. Re-read design.md once: tasks suffice for the Dev, no code, no contradiction with plan.md.
 
 ## design.md
-Follow the template in `${CLAUDE_PLUGIN_ROOT}/architect/ref/design.md`. Sections in order: `## Constraints`, `## Options` and `## Decision` (mode full), `## Assumptions`, `## Friction` (only if needed), `## Tasks`, `## Coverage` (`Coverage: <criteria with tasks>/<criteria>; unserved tasks: <none or list>`), `## Out of scope`.
+Follow the template in `${CLAUDE_PLUGIN_ROOT}/architect/ref/design.md`. Sections in order: `## Constraints`, `## Options` and `## Decision` (mode full), `## Assumptions`, `## Tasks`, `## Coverage` (`Coverage: <criteria with tasks>/<criteria>; unserved tasks: <none or list>`), `## Out of scope`.
 
 ## Return
 Exactly these lines, nothing else:

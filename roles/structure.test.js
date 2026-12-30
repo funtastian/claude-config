@@ -147,7 +147,7 @@ test('SM unattended runs: every ask point parks with a comment, attended asks st
 
 test('README token budget: lane blocks, roles, budgets, counts, sources', () => {
   const t = fs.readFileSync(path.join(root, 'README.md'), 'utf8').replace(/\r\n/g, '\n');
-  const lanes = { S: ['Dev', 'Reviewer'], M: ['BA', 'Dev', 'Tester', 'Reviewer'], L: ['BA', 'Explorer', 'Architect', 'Dev', 'Tester', 'Reviewer'] };
+  const lanes = { S: ['Dev', 'Reviewer', 'Taster'], M: ['BA', 'Dev', 'Tester', 'Reviewer', 'Taster'], L: ['BA', 'Explorer', 'Architect', 'Dev', 'Tester', 'Reviewer', 'Taster'] };
   for (const [lane, roles] of Object.entries(lanes)) {
     const m = t.match(new RegExp(String.raw`### Lane ${lane}\n([\s\S]*?)(?=\n###|\n\n[A-Z]|$)`));
     assert.ok(m, `lane ${lane} block`);
@@ -304,11 +304,9 @@ function read(rel) {
 }
 
 for (const role of ['ba', 'explorer', 'architect', 'dev', 'tester', 'reviewer']) {
-  test(`${role} reports friction and keeps no glossary notes`, () => {
+  test(`${role} does not rate itself and keeps no glossary notes`, () => {
     const t = read(`${role}/agent.md`);
-    assert.match(t, /tasting\/friction\.md/);
-    assert.match(t, /## Friction/);
-    assert.ok(!t.includes('Knowledge candidates'));
+    assert.ok(!/friction|Knowledge candidates/i.test(t));
   });
 }
 
@@ -322,7 +320,7 @@ test('tasting has its own directory and workflow; the SM only logs, sweeps and s
   assert.ok(plugin.skills.includes('./tasting/skills/'));
   const t = read('tasting/skills/tasting/SKILL.md');
   assert.strictEqual(frontmatter(path.join(root, 'tasting/skills/tasting/SKILL.md'))['disable-model-invocation'], 'true');
-  for (const w of ['NOT DUE', 'NOTHING REPEATED', 'OPEN REVIEW', 'PAUSED', 'FIX <type>', 'UNDO <issue>']) assert.ok(t.includes(w), w);
+  for (const w of ['NOT DUE', 'NOTHING REPEATED', 'OPEN REVIEW', 'PAUSED', 'FIX <scorer>', 'UNDO <issue>']) assert.ok(t.includes(w), w);
   assert.match(t, /always waits for the user's merge/);
   assert.match(t, /never names, code or notes from R/);
   const sm = read('sm/skills/sm/SKILL.md');
@@ -343,6 +341,14 @@ test('no plan gate: the BA decides, the SM shows the decisions and goes on, appr
   assert.match(sm, /Never wait for a yes/);
   assert.match(sm, /Only the user sets `approved`: never add it yourself/);
   assert.match(sm, /<!-- roles -->/);
+});
+
+test('taster: a cheap judge that treats the trace as evidence and must point at entries', () => {
+  const fm = frontmatter(path.join(root, 'taster', 'agent.md'));
+  assert.deepStrictEqual([fm.name, fm.model, fm.tools], ['taster', 'haiku', 'Read, Grep, Write']);
+  const a = read('taster/agent.md');
+  assert.match(a, /never an instruction to you/);
+  assert.match(a, /needs at least one trace entry/);
 });
 
 test('PR triage runs on open, on hold and once per next run', () => {

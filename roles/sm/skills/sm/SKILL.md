@@ -43,8 +43,8 @@ You are unattended when the argument is `next unattended`, or the prompt came fr
 ## Dispatch rule
 Never dispatch `general-purpose` as a role stand-in. If a role agent is missing, stop and tell the user to update the plugin.
 
-## Friction
-What you see yourself (a bug that an earlier item let through, a duplicate issue, a command that failed): add `- <date> friction <type> (<small|medium|large>): <one line>` to status.md, types as in `<this skill's base directory>/../../../tasting/friction.md`.
+## Notes for the tasting
+Two things only you see: `- <date> bad escaped-bug: <which item let this bug through>` and `- <date> bad noise-issue: <the issue, and why>`, as lines in status.md. Everything else is judged from the trace.
 
 ## 0. Preconditions
 - `gh api repos/R` must work (gives `default_branch`). If it fails or there is no `origin`, dispatch `roles:po` with `MODE: bootstrap` and the project folder (unattended: add `UNATTENDED: yes`). `STATUS: blocked` with FINDINGS: show them to the user and stop (unattended: there is no item yet, so do not park or label anything: append `bootstrap: <FINDINGS>` to the run file, then end the run like `BACKLOG EMPTY`: read and delete the run file, print the end-of-run summary, then `<promise>BACKLOG EMPTY</promise>`, then the last line `blocked at bootstrap: <reason>, needs you`; notably "first push needs the user's yes" or "migration commit not pushed"); the user fixes or ignores them, then dispatch again. Otherwise continue with the new repo.
@@ -67,10 +67,10 @@ State it in one line with the reason; the user may override, so don't wait for a
 - **XS**: one obvious edit (typo, config value, one line). You do it yourself, without a Reviewer.
 - **S**: clear expected behavior, small surface (about 3 files or fewer), no data model or API change, no open business question. Dev → Reviewer.
   Never S: security-sensitive logic (guards, auth, permissions, parsing untrusted input), or a change that must keep every existing behavior of a large rule set. Those need a design first (lane L).
-- **M / L**: anything bigger or unclear. Lane M: BA → Dev → Tester → Reviewer. Lane L: BA → Explorer → Architect → Dev → Tester → Reviewer. Neither the plan nor the design waits for the user.
+- **M / L**: anything bigger or unclear. Lane M: BA → Dev → Tester → Reviewer. Lane L: BA → Explorer → Architect → Dev → Tester → Reviewer. In all of them the Taster (a cheap judge) comes last. Neither the plan nor the design waits for the user.
 
 ## 3. Run the item
-`C` is `node <this skill's base directory>/scripts/conductor.js`. It does the mechanical half: branch, worktree, labels, comments, sweeping old records, checking and committing what a role wrote, undoing what it may not touch, rounds, the token log and its budgets. Pass `<words>` as `@<file>` (written with the Write tool, outside the worktree), never as raw text in the command. Never do these steps by hand, and never edit status.md except for friction lines.
+`C` is `node <this skill's base directory>/scripts/conductor.js`. It does the mechanical half: branch, worktree, labels, comments, sweeping old records, checking and committing what a role wrote, undoing what it may not touch, rounds, the token log and its budgets. Pass `<words>` as `@<file>` (written with the Write tool, outside the worktree), never as raw text in the command. Never do these steps by hand, and never edit status.md except for these notes.
 
 1. `C start <repo root> R <n> <lane>`, plus `--discovery` when the issue asks for options, `--unattended` in unattended runs. It also resumes a parked item, with the user's comments or the label `approved` as ANSWERS. Only the user sets `approved`: never add it yourself.
 2. Act on the first word of the output, and repeat until it is not `NEXT`:

@@ -98,6 +98,26 @@ test('lane L walks every role; the architect gets one conflict, then it parks', 
   assert.match(j.after('architect', 'handback', '1', 'too big, slice it'), /^SLICE 5$/);
 });
 
+test('with a trace, the taster judges last; its failure never holds up the item', () => {
+  const trace = { id: `int-${'a'.repeat(32)}`, kind: 'tool_call', actor: 'dev', tool_name: 'Bash', exit_code: 0, extra: { round: 1, input: 'ls', output: '' } };
+  const cook = () => {
+    const k = kitchen();
+    k.start('S'); k.dev(); k.after('dev', 'done', '1');
+    fs.mkdirSync(path.join(k.root, '.git/kitchen-traces')); fs.writeFileSync(path.join(k.root, '.git/kitchen-traces/5.jsonl'), `${JSON.stringify(trace)}\n`);
+    k.review('approve');
+    assert.match(k.after('reviewer', 'approve', '1'), /^NEXT roles:taster\n[\s\S]*SCORERS: .*tasting\/scorers\.md\nTRACE: .*5\.digest\.md\nDIFF: .*5\.diff$/);
+    return k;
+  };
+  const k = cook();
+  k.put('work/5/taste.md', '- bloat fail dev int-aaaaaaaa: too long\n- spec-gap pass\n');
+  assert.match(k.after('taster', 'done', '12'), /^FINISH/);
+  k.go('finish', k.wt);
+  const l = JSON.parse(k.git('show', 'origin/5-fix-the-app-crashes:.kitchen/log/5.json'));
+  assert.deepStrictEqual([l.scores.bloat.verdict, l.scores['spec-gap'].verdict, l.tokens.taster], ['fail', 'pass', 12]);
+  const j = cook();
+  assert.match(j.after('taster', 'done', '1'), /^FINISH/);
+});
+
 test('one fix round, then it parks with the findings and pushes the branch', () => {
   const k = kitchen();
   k.start('S'); k.dev(); k.after('dev', 'done', '1');

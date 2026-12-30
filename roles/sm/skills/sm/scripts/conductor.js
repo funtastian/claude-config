@@ -11,11 +11,13 @@ const os = require('node:os');
 const path = require('node:path');
 const gate = require('./merge-gate.js');
 const triage = require('./pr-triage.js');
+const TASTING = path.join(__dirname, '../../../../tasting');
 const tasting = require('../../../../tasting/skills/tasting/scripts/tasting.js');
+const trace = require('../../../../tasting/skills/tasting/scripts/trace.js');
 
 const MARK = '<!-- roles -->';
-const FILE = { ba: 'plan', explorer: 'explore', architect: 'design', dev: 'implement', tester: 'test', reviewer: 'review' };
-const STATUS = { ba: ['done', 'discovery'], explorer: ['done'], architect: ['done', 'handback'], dev: ['done', 'blocked', 'handback'], tester: ['pass', 'fail'], reviewer: ['approve', 'changes-requested'] };
+const FILE = { ba: 'plan', explorer: 'explore', architect: 'design', dev: 'implement', tester: 'test', reviewer: 'review', taster: 'taste' };
+const STATUS = { ba: ['done', 'discovery'], explorer: ['done'], architect: ['done', 'handback'], dev: ['done', 'blocked', 'handback'], tester: ['pass', 'fail'], reviewer: ['approve', 'changes-requested'], taster: ['done'] };
 const FIRST = { S: 'dev', M: 'ba', L: 'ba' };
 const MAX_FIXES = 1;
 const TRUSTED = ['OWNER', 'MEMBER', 'COLLABORATOR'];
@@ -72,6 +74,7 @@ function dispatch(it, role, { k = Math.max(1, round(it, role)), mode, review, an
   if (role === 'architect') p.push(`MODE: ${bug ? 'tasks' : 'full'}`);
   if (['dev', 'tester', 'reviewer'].includes(role)) p.push(`BASE: ${it.head('base')}`);
   if (role === 'dev') p.push(`ROUND: ${k}   REVIEW: ${review || 'none'}`, `ANSWERS: ${answers || 'none'}`);
+  if (role === 'taster') p.push(`SCORERS: ${TASTING}/scorers.md`.replace(/\\/g, '/'), `TRACE: ${answers[0]}`, `DIFF: ${answers[1]}`);
   if (problem) p.push(`PROBLEM with your last run, fix it first: ${problem}`);
   return p.join('\n');
 }
@@ -130,6 +133,7 @@ function after(it, role, status, tokens, detail) {
   if (!['blocked', 'handback'].includes(status)) {
     problem = verify(it, role, sent.split(' at ')[1].trim());
     const claim = role === 'tester' ? it.read('test.md').match(/^STATUS:\s*(\S+)\s*$/m) : role === 'reviewer' ? it.read('review.md').match(/^VERDICT:\s*(\S+)\s*$/m) : null;
+    if (!problem && role === 'taster' && !tasting.parseTaste(it.read('taste.md')).length) problem = 'taste.md has no verdict in the asked format';
     if (!problem && claim && claim[1] !== status) problem = `you returned ${status}, but your file says ${claim[1]}`;
     if (!problem && role === 'architect') {
       const c = it.read('design.md').match(/^Coverage: *(\d+)\/(\d+)/m);
@@ -139,6 +143,7 @@ function after(it, role, status, tokens, detail) {
   if (problem) {
     const before = it.lines(new RegExp(`^- \\S+ problem ${role} round ${k}:`)).length;
     it.log(`problem ${role} round ${k}: ${problem}`);
+    if (role === 'taster') return `FINISH ${it.wt}`; // an item never waits for its judge
     return before ? park(it, `${role}: ${problem}`) : dispatch(it, role, { k, problem, review: role === 'dev' && k > 1 ? lastReview(it) : null });
   }
   if (role !== 'dev') it.commit(`${FILE[role]}: #${it.n}${k > 1 ? ` round ${k}` : ''}`, `work/${it.n}`, ...(role === 'tester' ? changed(it, 'HEAD').work.map((c) => c.file) : []));
@@ -165,10 +170,15 @@ function after(it, role, status, tokens, detail) {
     case 'tester pass': return dispatch(it, 'reviewer', { k });
     case 'tester fail': return fix('test.md', section(it.read('test.md'), 'Failing tests'));
     case 'reviewer changes-requested': return fix('review.md', section(it.read('review.md'), 'Findings'));
+    case 'reviewer approve': {
+      const files = it.read('taste.md') ? null : judgeFiles(it);
+      return files ? dispatch(it, 'taster', { answers: files }) : `FINISH ${it.wt}`;
+    }
     default: return `FINISH ${it.wt}`;
   }
 }
 
+const judgeFiles = (it) => { const f = trace.digest(it.wt, it.n, it.head('base')); return f && f.map((x) => x.replace(/\\/g, '/')); };
 const lastReview = (it) => { const l = it.lines(/^- \S+ fix after /).pop(); return l ? `work/${it.n}/${l.split('after ')[1]}` : null; };
 
 // The user's words since the last park comment; the kitchen posts under the user's account, so its own comments carry MARK.
@@ -225,6 +235,7 @@ function start(root, repo, n, lane, flags, io) {
   const [, role, k] = last.match(/^- \S+ (\w+) round (\d+)/);
   const done = it.lines(new RegExp(`^- \\S+ ${role} round ${k} [\\d.]+K`)).pop();
   if (done && !it.lines(/^- \S+ parked: /).length && /approve/.test(done)) return `FINISH ${wt}`;
+  if (role === 'taster') return `FINISH ${wt}`;
   return dispatch(it, role, { k: Number(k), answers, review: role === 'dev' ? lastReview(it) : null });
 }
 
