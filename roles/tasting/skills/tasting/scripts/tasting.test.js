@@ -51,10 +51,19 @@ test('a fix is due after ten judged items; it takes the scorer with the most fai
   items[9].scores['redundant-test'] = { verdict: 'insufficient' };
   const r = rank(items, []);
   assert.deepStrictEqual(r.types.map((t) => [t.type, t.hits.length, t.judged]), [['rework', 10, 10], ['redundant-test', 3, 9], ['blocker', 2, 10]]);
-  assert.match(format(r), /^FIX redundant-test\nbudget 244K [^\n]*\nplugin \S+\n- \/h\/tasting\/r\/1 dev: why \[int-01234567\]\n[\s\S]*redundant-test: 3 of 9 failed, pass rate 67%, 1 insufficient\n[\s\S]*fixes took 0% of the tokens, judging 9%$/);
+  assert.match(format(r), /^FIX redundant-test\nbudget 244K [^\n]*\nplugin \S+\nneeded 3\n- \/h\/tasting\/r\/1 dev: why \[int-01234567\]\n[\s\S]*redundant-test: 3 of 9 failed, pass rate 67%, 1 insufficient\n[\s\S]*fixes took 0% of the tokens, judging 9%$/);
   assert.deepStrictEqual([r.next.type, r.next.items], ['redundant-test', keys(1, 10)]);
   assert.strictEqual(rank(many(1, 10, (n) => (n < 3 ? ['blocker'] : ['rework'])), []).state, 'NOTHING REPEATED');
   assert.deepStrictEqual(SYMPTOMS, ['rework', 'overspend']); assert.strictEqual(NOTED.length, 2);
+});
+
+test('serious scorers go first, after two fails', () => {
+  const failing = (o) => rank(many(1, 10, (n) => Object.keys(o).filter((s) => n <= o[s])), []);
+  for (const s of ['unsafe', 'regression', 'escaped-bug']) assert.match(format(failing({ bloat: 6, [s]: 2 })), new RegExp(`^FIX ${s}\\n[^]*\\nneeded 2\\n- `));
+  assert.strictEqual(failing({ unsafe: 2, regression: 3, bloat: 6 }).text, 'regression', 'most fails among the serious ones');
+  assert.strictEqual(failing({ unsafe: 1, bloat: 3 }).text, 'bloat');
+  assert.strictEqual(failing({ unsafe: 1, bloat: 2 }).state, 'NOTHING REPEATED');
+  assert.strictEqual(rank(many(1, 9, () => ['unsafe']), []).state, 'NOT DUE');
 });
 
 test('one fix at a time; a rejected one still covers its items', () => {

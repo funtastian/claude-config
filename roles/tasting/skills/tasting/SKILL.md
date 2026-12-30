@@ -1,6 +1,6 @@
 ---
 name: tasting
-description: Improve how the kitchen works, across all projects. Judges finished items from their saved traces, picks the scorer that fails most, and opens one PR with a fix. Use for /roles:tasting.
+description: Improve how the kitchen works, across all projects. Judges finished items from their saved traces, picks the scorer that fails most (serious ones first), and opens one PR with a fix. Use for /roles:tasting.
 disable-model-invocation: true
 ---
 
@@ -35,6 +35,7 @@ SCORER: <scorer>
 FAILURES:
 <the lines starting with "- ">
 BUDGET: <K>
+NEEDED: <the number after `needed`>
 CLONE: S clone <HOME> <owner/repo>     (S written out)
 PLUGIN: <the repo after `plugin`>
 ```

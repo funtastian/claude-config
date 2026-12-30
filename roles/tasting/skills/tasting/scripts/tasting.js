@@ -16,9 +16,10 @@ const trace = require('./trace.js');
 const SYMPTOMS = ['rework', 'overspend']; // scored, never picked: they do not name a cause
 const JUDGED = ['redundant-test', 'missing-test', 'spec-gap', 'regression', 'unsafe', 'skipped-instructions', 'repeated-work', 'needless-step',
   'missing-context', 'wrong-assumption', 'scope-creep', 'bloat', 'tool-failure', 'flaky-check'];
+const SERIOUS = ['unsafe', 'regression', 'escaped-bug']; // picked before all others, and after fewer fails
 const NOTED = ['escaped-bug', 'noise-issue'];
 const EVERY = 10; // judged items per fix, and per check of a fix
-const REPEAT = 3; // items a scorer must fail
+const needed = (type) => (SERIOUS.includes(type) ? 2 : 3); // items a scorer must fail
 const LOOP_SHARE = 0.1; // of all tokens, for fixes and prompt tests
 const MIN_FIX = 60; // K tokens a fix needs at least
 const BETTER = 0.7; // a fix must cut the failure rate at least to this share
@@ -130,7 +131,8 @@ function rank(all, fixes) {
     const { pass } = count(fresh, type);
     return { type, hits, judged: pass + hits.length, unclear: fresh.filter((i) => verdict(i, type) === 'insufficient').length, rate: pass + hits.length ? pass / (pass + hits.length) : 1 };
   }).filter((t) => t.hits.length).sort((a, b) => b.hits.length - a.hits.length || a.rate - b.rate);
-  const top = types.find((t) => t.hits.length >= REPEAT && !SYMPTOMS.includes(t.type));
+  const due = types.filter((t) => t.hits.length >= needed(t.type) && !SYMPTOMS.includes(t.type));
+  const top = due.find((t) => SERIOUS.includes(t.type)) || due[0];
   if (!top) return { ...base, types, state: 'NOTHING REPEATED', text: `in ${fresh.length} items` };
   if (room < MIN_FIX) return { ...base, types, state: 'PAUSED', text: `fixes may take ${pct(LOOP_SHARE)} of all tokens; that leaves ${Math.max(0, room)}K, a fix needs about ${MIN_FIX}K` };
   return { ...base, types, top, state: 'FIX', text: top.type, next: { type: top.type, items: fresh.map((i) => i.key), room } };
@@ -139,7 +141,7 @@ function rank(all, fixes) {
 const pct = (x) => `${Math.round(x * 100)}%`;
 function format(r) {
   const out = [`${r.state} ${r.text}`];
-  if (r.top) out.push(`budget ${r.room}K for the fix and its prompt tests`, `plugin ${PLUGIN}`, ...r.top.hits.map((h) => `- ${h.dir}${h.role ? ` ${h.role}` : ''}: ${h.reason}${h.ids ? ` [${h.ids.join(' ')}]` : ''}`));
+  if (r.top) out.push(`budget ${r.room}K for the fix and its prompt tests`, `plugin ${PLUGIN}`, `needed ${needed(r.top.type)}`, ...r.top.hits.map((h) => `- ${h.dir}${h.role ? ` ${h.role}` : ''}: ${h.reason}${h.ids ? ` [${h.ids.join(' ')}]` : ''}`));
   if (r.types) out.push('scorers:', ...r.types.map((t) => `${t.type}: ${t.hits.length} of ${t.judged} failed, pass rate ${pct(t.rate)}${t.unclear ? `, ${t.unclear} insufficient` : ''}`));
   if (r.lastFix) out.push(`last fix ${r.lastFix}`);
   if (r.fixing !== undefined) out.push(`fixes took ${pct(r.fixing)} of the tokens, judging ${pct(r.judging)}`);

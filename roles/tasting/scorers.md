@@ -21,4 +21,4 @@ Judged by the taster, from the trace:
 | `tool-failure` | a command, permission or environment failed for a reason outside the code (an expected failing test is not one) |
 | `flaky-check` | a check changed its result without a code change |
 
-Decided by the script, from the item's log: `blocker` (the item was parked), `rework` (a second dev round), `overspend` (a role over budget). Noted by the SM: `escaped-bug` (an earlier item let this bug through), `noise-issue` (a duplicate, already fixed, or not worth doing). `rework` and `overspend` are symptoms: they are counted but never picked for a fix, because they name no cause.
+Decided by the script, from the item's log: `blocker` (the item was parked), `rework` (a second dev round), `overspend` (a role over budget). Noted by the SM: `escaped-bug` (an earlier item let this bug through), `noise-issue` (a duplicate, already fixed, or not worth doing). `rework` and `overspend` are symptoms: they are counted but never picked for a fix, because they name no cause. `unsafe`, `regression` and `escaped-bug` are serious: they are picked first, and after 2 fails instead of 3.
