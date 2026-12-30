@@ -95,11 +95,10 @@ A repo opts in with `.kitchen.json` on its default branch; without it every PR i
 `C finish` lists them under `findings to file`. Reviewer Minor notes and Tester gaps rated under 7 are not filed. For each finding:
 - Search open issues for 3–5 key words of the finding. If a match exists, comment `Seen again while working on #<n>: <one line>` on it instead.
 - Else create an issue with a clear title, the finding, `Found while working on #<n>.`, and labels: `bug` + `sev:<1-3>` for defects, otherwise `chore`; plus `prio:3` and `from-kitchen`, never `ready`: it waits until the user labels it `ready`.
-- Milestone, only if the repo has milestones: the current item's milestone if open; else the oldest open milestone whose title contains "polish" or "fix" (any case); else none.
 No asking: filing issues is pre-approved.
 
 ## 9. Report
-At most 5 lines to the user: lane, rounds, verdict, PR link, merged or held (with the reasons), issues filed (name each filed without a milestone in a repo that has milestones), and any role `C finish` marked OVER BUDGET.
+At most 5 lines to the user: lane, rounds, verdict, PR link, merged or held (with the reasons), issues filed, and any role `C finish` marked OVER BUDGET.
 
 ## 10. Release (after the merge)
 Runs only when the PR is merged (step 4 merged it, the user says so, or `next` finds it merged) and the project has a deploy setup (deploy/release scripts, Makefile targets, CI deploy workflow, Docker/compose, ssh/rsync targets). No deploy setup: stop, nothing to do.

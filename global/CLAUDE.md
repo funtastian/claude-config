@@ -40,17 +40,16 @@ Not for read-only subagents, single small edits, or non-git folders. Commit firs
 - **Unattended runs:** `/ralph-loop` around the SM with `--max-iterations` and a `--completion-promise`; never for open-ended work.
 - Outside the roles, still: UI and visual design → `frontend-design`; library or API docs → context7 before answering from memory.
 
-## GitHub repos: kind decides project, milestones, PR checks
+## GitHub repos: kind decides project and PR checks
 Each repo of mine on GitHub is one of three kinds; set its kind's setup when the repo is created or first touched without it:
-- **Product** (growspaces, crypto-bot, tradebot): a GitHub Project, milestones and PR CI.
-- **Tooling** (claude-config): PR CI only, required on `main`. No Project, no milestones: issues and labels are its backlog.
+- **Product** (growspaces, crypto-bot, tradebot): a GitHub Project and PR CI.
+- **Tooling** (claude-config): PR CI only, required on `main`. No Project: issues and labels are its backlog.
 - **Workspace** (claude-home): none of these. Keep it a plain workspace.
 - A new repo's kind: ask once if it's not obvious, then add it to the list above.
 - **Merging:** squash only (`merge_method=squash`), one commit per PR on `main`, no merge or role/status commits. Every repo's settings allow only squash; set that on any new repo.
 
 What each piece means:
 - **Project:** one user-owned GitHub Project per repo, named like the repo and linked to it. Every new issue is added to it (`gh project item-add`; needs the `project` token scope).
-- **Milestones:** every open issue except epics has a milestone. Milestones follow the epic's stages (e.g. M1 paper, M2 live) plus one for polish and fixes. Assign the milestone when filing the issue.
 - **PR CI:** `.github/workflows/ci.yml` runs the repo's real tests and build on `pull_request` and on push to `main` (concurrency cancel, read-only token, job timeout). Prove the commands pass locally before committing them. A new repo gets it in its bootstrap PR. Merge only when it's green.
 - Private repos on GitHub Free can't require checks (branch protection and rulesets need Pro), so CI stays advisory there and "merge only when green" is the gate. Public repos get a ruleset requiring the CI check.
 

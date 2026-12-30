@@ -450,7 +450,5 @@ test('findings become issues, not fix rounds (#116)', () => {
   const sm = read('sm/skills/sm/SKILL.md');
   const s8 = sm.slice(sm.indexOf('## 8. File findings'), sm.indexOf('## 9. Report'));
   assert.match(s8, /Minor notes and Tester gaps rated under 7 are not filed/);
-  assert.match(s8, /current item's milestone if open; else the oldest open milestone whose title contains "polish" or "fix"/);
-  assert.match(sm.slice(sm.indexOf('## 9. Report'), sm.indexOf('## 10.')), /filed without a milestone/);
   assert.match(sm.slice(sm.indexOf('## 11.')), /through step 8/);
 });
