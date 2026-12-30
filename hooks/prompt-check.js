@@ -52,7 +52,7 @@ function main(raw) {
   process.stdout.write(JSON.stringify({
     hookSpecificOutput: {
       hookEventName: 'UserPromptSubmit',
-      additionalContext: `Prompt check (Haiku): ${verdict}. If this gap changes what you'd do, ask one round of questions with recommended answers (4D Description rule); otherwise proceed and state your assumption.`,
+      additionalContext: `Prompt check (Haiku): ${verdict}. If this gap changes what you'd do, ask one round of questions with recommended answers; otherwise proceed and state your assumption.`,
     },
   }));
 }
