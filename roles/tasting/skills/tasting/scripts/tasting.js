@@ -67,7 +67,7 @@ function itemLog(dir, issue, now) {
   const objected = all(/^- \S+ user objected: (.+)$/gm);
   if (objected.length) set('wrong-assumption', objected, { role: 'user' });
   const head = (re) => (status.match(re) || [])[1] || null;
-  return { log: { issue: Number(issue), date: now.toISOString(), lane: head(/\blane: *(XS|S|M|L)\b/), devRounds, tokens, overBudget }, scores, repo: head(/^repo: *(\S+)/m), base: head(/\bbase: *(\S+)/) };
+  return { log: { issue: Number(issue), date: now.toISOString(), lane: head(/\blane: *(XS|S|M|T|L)\b/), devRounds, tokens, overBudget }, scores, repo: head(/^repo: *(\S+)/m), base: head(/\bbase: *(\S+)/) };
 }
 
 const logFile = (root, n) => path.join(root, '.kitchen', 'log', `${n}.json`);

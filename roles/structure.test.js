@@ -148,7 +148,7 @@ test('SM unattended runs: every ask point parks with a comment, attended asks st
 
 test('README token budget: lane blocks, roles, budgets, counts, sources', () => {
   const t = fs.readFileSync(path.join(root, 'README.md'), 'utf8').replace(/\r\n/g, '\n');
-  const lanes = { S: ['Dev', 'Reviewer'], M: ['BA', 'Dev', 'Tester', 'Reviewer'], L: ['BA', 'Explorer', 'Architect', 'Dev', 'Tester', 'Reviewer'] };
+  const lanes = { S: ['Dev', 'Reviewer'], M: ['BA', 'Dev', 'Tester', 'Reviewer'], T: ['BA', 'Dev', 'Reviewer'], L: ['BA', 'Explorer', 'Architect', 'Dev', 'Tester', 'Reviewer'] };
   for (const [lane, roles] of Object.entries(lanes)) {
     const m = t.match(new RegExp(String.raw`### Lane ${lane}\n([\s\S]*?)(?=\n###|\n\n[A-Z]|$)`));
     assert.ok(m, `lane ${lane} block`);
