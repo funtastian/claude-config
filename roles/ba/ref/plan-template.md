@@ -1,7 +1,7 @@
 <!-- Adapted from mattpocock/skills (engineering/to-spec), MIT, (c) 2026 Matt Pocock. See roles/THIRD_PARTY.md. -->
 # plan.md: template and criteria rules
 
-Business side only: **no approach, no tasks, no file list.** The Dev (lane M) or Architect (lane L) owns the how. Use the project's own vocabulary (CONTEXT.md, existing names); no file paths or code snippets.
+Business side only: **no approach, no tasks, no file list.** The Dev (lanes M and T) or Architect (lane L) owns the how. Use the project's own vocabulary (CONTEXT.md, existing names); no file paths or code snippets.
 
 ## Template (mode story)
 ```

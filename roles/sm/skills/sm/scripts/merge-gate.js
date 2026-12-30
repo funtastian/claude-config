@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Usage: node merge-gate.js <owner/repo> <pr> <issue> <lane: XS|S|M|L> [--dry-run]
+// Usage: node merge-gate.js <owner/repo> <pr> <issue> <lane: XS|S|M|T|L> [--dry-run]
 // Squash-merges the PR only when every check below passes. Prints exactly one line:
 //   MERGED <sha> | HOLD <reason>; <reason> | PENDING <reason> (run it again) | with --dry-run: WOULD MERGE <sha>, WOULD UPDATE <reason>
 // Opt-in: `.kitchen.json` on the default branch, so a PR cannot loosen its own gate: {"autoMerge": true, "liveProof": false, "hold": [{"name": "...", "paths": ["dir/", "file"]}]}.
@@ -159,6 +159,9 @@ function evaluate(repo, pr, issue, lane, gh) {
     const status = report.match(/^STATUS:\s*(\S+)\s*$/m);
     if (!status || status[1] !== 'pass') hold.push('no passing test.md');
     if (config.liveProof && !/^LIVE:\s*(pass\s*$|n\/a\s+\S)/m.test(report)) hold.push('no proof from the running app in test.md');
+  } else if (lane === 'T') { // no Tester looked at anything, so only text and tests pass
+    const code = files.flatMap((f) => [f.filename, f.previous_filename]).find((n) => n && !isText(n) && !isTest(n) && !isRecord(n));
+    if (code) hold.push(`lane T changes more than text (${code})`);
   } else if (files.some((f) => f.filename === `${work}/plan.md`)) hold.push(`has a plan but was run as lane ${lane}`);
 
   const own = ci(sha);
@@ -182,8 +185,8 @@ function evaluate(repo, pr, issue, lane, gh) {
 function run(argv, { gh = defaultGh, sleep = defaultSleep, now = Date.now } = {}) {
   const dry = argv.includes('--dry-run');
   const [repo, pr, issue, lane] = argv.filter((a) => a !== '--dry-run');
-  if (!/^[^/\s]+\/[^/\s]+$/.test(repo || '') || !/^\d+$/.test(pr || '') || !/^\d+$/.test(issue || '') || !/^(XS|S|M|L)$/.test(lane || '')) {
-    throw new Error('usage: merge-gate.js <owner/repo> <pr> <issue> <XS|S|M|L> [--dry-run]');
+  if (!/^[^/\s]+\/[^/\s]+$/.test(repo || '') || !/^\d+$/.test(pr || '') || !/^\d+$/.test(issue || '') || !/^(XS|S|M|T|L)$/.test(lane || '')) {
+    throw new Error('usage: merge-gate.js <owner/repo> <pr> <issue> <XS|S|M|T|L> [--dry-run]');
   }
   const end = now() + WAIT_MS;
   let r = evaluate(repo, pr, issue, lane, gh);

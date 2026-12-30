@@ -243,3 +243,65 @@ test('checks: another program behind the same name is another run', { skip: proc
     assert.match(go('X=1'), /two[\s\S]*reused/);
   } finally { process.env.PATH = old; }
 });
+
+const planned = (k) => { k.start('T'); k.put('work/5/plan.md', 'x'); k.after('ba', 'done', '1'); k.dev(); k.after('dev', 'done', '1'); };
+
+test('lane T runs BA, Dev and Reviewer only, and tells the Reviewer the lane', () => {
+  const k = kitchen();
+  assert.match(k.start('T'), /^NEXT roles:ba/);
+  k.put('work/5/plan.md', 'x');
+  assert.match(k.after('ba', 'done', '1'), /^NEXT roles:dev/);
+  k.dev();
+  assert.match(k.after('dev', 'done', '1'), /^NEXT roles:reviewer[\s\S]*\nLANE: T$/);
+  k.review('approve');
+  assert.match(k.after('reviewer', 'approve', '1'), /^FINISH /);
+});
+
+test('lane T parked at the Dev resumes at the Dev with the answers', () => {
+  const k = kitchen();
+  k.start('T'); k.put('work/5/plan.md', 'x'); k.after('ba', 'done', '1');
+  k.after('dev', 'blocked', '1'); k.go('park', k.wt, 'red or blue? Recommended: red');
+  k.hub.issue.labels.push('approved');
+  assert.match(k.start('T'), /^NEXT roles:dev[\s\S]*ANSWERS: Follow every recommendation\.$/);
+});
+
+test('lane T has one fix round, then it parks', () => {
+  const k = kitchen();
+  planned(k); k.review('changes-requested');
+  assert.match(k.after('reviewer', 'changes-requested', '1'), /^NEXT roles:dev[\s\S]*ROUND: 2/);
+  k.dev('three\n');
+  assert.match(k.after('dev', 'done', '1'), /^NEXT roles:reviewer/);
+  k.review('changes-requested');
+  assert.match(k.after('reviewer', 'changes-requested', '1'), /^PARKED /);
+});
+
+test('an objection in lane T goes BA, Dev, Reviewer', () => {
+  const k = kitchen();
+  planned(k);
+  assert.match(k.go('object', k.wt, '2b'), /^NEXT roles:ba[\s\S]*MODE: revise/);
+  assert.match(k.after('ba', 'done', '1'), /^NEXT roles:dev/);
+  k.dev('three\n');
+  assert.match(k.after('dev', 'done', '1'), /^NEXT roles:reviewer/);
+});
+
+test('lane T flags a role over its lane T budget and logs the lane', () => {
+  const k = kitchen();
+  k.start('T'); k.put('work/5/plan.md', 'x'); k.after('ba', 'done', '1'); k.dev(); k.after('dev', 'done', '200');
+  assert.match(k.status(), /dev round 1 200K done OVER BUDGET$/m);
+  k.review('approve'); k.after('reviewer', 'approve', '1'); k.go('finish', k.wt);
+  assert.deepStrictEqual([k.log().lane, k.log().overBudget], ['T', ['dev round 1']]);
+});
+
+test('outside lane T the Reviewer is not told a lane, so no rule comparison is asked (#126)', () => {
+  const s = kitchen();
+  s.start('S'); s.dev();
+  const inS = s.after('dev', 'done', '1');
+  const m = kitchen();
+  m.start('M'); m.put('work/5/plan.md', 'x'); m.after('ba', 'done', '1'); m.dev(); m.after('dev', 'done', '1');
+  m.put('work/5/test.md', '# T\nSTATUS: pass\n');
+  const inM = m.after('tester', 'pass', '1');
+  for (const prompt of [inS, inM]) {
+    assert.match(prompt, /^NEXT roles:reviewer/);
+    assert.doesNotMatch(prompt, /^LANE:/m);
+  }
+});

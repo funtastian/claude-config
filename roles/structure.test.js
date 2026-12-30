@@ -148,7 +148,7 @@ test('SM unattended runs: every ask point parks with a comment, attended asks st
 
 test('README token budget: lane blocks, roles, budgets, counts, sources', () => {
   const t = fs.readFileSync(path.join(root, 'README.md'), 'utf8').replace(/\r\n/g, '\n');
-  const lanes = { S: ['Dev', 'Reviewer'], M: ['BA', 'Dev', 'Tester', 'Reviewer'], L: ['BA', 'Explorer', 'Architect', 'Dev', 'Tester', 'Reviewer'] };
+  const lanes = { S: ['Dev', 'Reviewer'], M: ['BA', 'Dev', 'Tester', 'Reviewer'], T: ['BA', 'Dev', 'Reviewer'], L: ['BA', 'Explorer', 'Architect', 'Dev', 'Tester', 'Reviewer'] };
   for (const [lane, roles] of Object.entries(lanes)) {
     const m = t.match(new RegExp(String.raw`### Lane ${lane}\n([\s\S]*?)(?=\n###|\n\n[A-Z]|$)`));
     assert.ok(m, `lane ${lane} block`);
@@ -492,4 +492,18 @@ test('frontmatter values with " #" or ": " are quoted, so YAML keeps the whole v
     }
   }
   assert.deepStrictEqual(bad, []);
+});
+
+test('SM skill names lane T for text changes and lane L for security-sensitive rules (#126)', () => {
+  const lanes = read('sm/skills/sm/SKILL.md').split('## 2. Pick the lane')[1].split('\n## ')[0];
+  assert.match(lanes, /\*\*T\*\*[^\n]*only text changes \(rules, prompts, skills, docs[^\n]*where an assertion looks[^\n]*not XS or S[^\n]*large rule set[^\n]*BA → Dev → Reviewer/);
+  assert.match(lanes, /Never T: a change that adds, removes, moves or rewords a security-sensitive rule \(guards, auth, permissions, secrets\)[^\n]*lane L/);
+  assert.doesNotMatch(lanes, /large rule set\. Those need a design first \(lane L\)|\*\*M \/ L\*\*: anything bigger/);
+});
+
+test('Reviewer compares old and new text rule by rule in lane T only (#126)', () => {
+  const sec = read('reviewer/agent.md').split('\n## Lane T')[1];
+  assert.ok(sec, 'lane T section');
+  const t = sec.split('\n## ')[0];
+  for (const w of [/`LANE: T`/, /old and new text rule by rule/, /missing, weaker or stricter/, /spec does not ask for[^\n]*`changes-requested`/]) assert.match(t, w);
 });
