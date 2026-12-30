@@ -314,6 +314,13 @@ test('SM skill keeps the release condition and reads the reference before acting
   assert.ok(fs.existsSync(path.join(root, 'sm/skills/sm/ref/release.md')));
 });
 
+test('SM skill keeps the retrospective conditions and reads the reference before acting (#124)', () => {
+  const sec = read('sm/skills/sm/SKILL.md').split('## 11. Epic')[1].split('\n## ')[0];
+  for (const w of ['`## Parent`', 'no child of that epic is still open', '`## Retro`']) assert.ok(sec.includes(w), w);
+  assert.match(sec, /Before acting, read [^\n]*ref\/retro\.md/);
+  assert.ok(fs.existsSync(path.join(root, 'sm/skills/sm/ref/retro.md')));
+});
+
 function read(rel) {
   return fs.readFileSync(path.join(root, rel), 'utf8').replace(/\r\n/g, '\n');
 }

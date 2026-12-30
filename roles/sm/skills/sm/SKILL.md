@@ -90,7 +90,7 @@ Runs only when the PR is merged (step 4 merged it, the user says so, or `next` f
 Before acting, read `<this skill's base directory>/ref/release.md`.
 
 ## 11. Epic retrospective
-Runs from step 0 housekeeping, for a merged item whose issue has a `## Parent` epic, when no child of that epic is still open (check with REST) and no comment on the epic starts `## Retro`. Update the main checkout's default branch first. No dispatch; read the data yourself.
+Runs from step 0 housekeeping, for a merged item whose issue has a `## Parent` epic, when no child of that epic is still open (check with REST) and no comment on the epic starts `## Retro`. Before acting, read `<this skill's base directory>/ref/retro.md`.
 - Read each child's `.kitchen/log/<n>.json` and `git diff --stat` of the epic's merged PRs.
 - Review three points: what worked, which items needed rework rounds, which roles ran OVER BUDGET. Repeated mistakes belong to the tasting (step 12).
 - File each follow-up through step 8 (issues, not fixes).
