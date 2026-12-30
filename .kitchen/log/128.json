@@ -1,0 +1,11 @@
+{
+ "issue": 128,
+ "date": "2026-12-30T23:10:46.732Z",
+ "lane": "S",
+ "devRounds": 1,
+ "tokens": {
+  "dev": 42.6,
+  "reviewer": 26
+ },
+ "overBudget": []
+}
