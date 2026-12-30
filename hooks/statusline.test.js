@@ -69,7 +69,7 @@ test('setup survives a failed download and still installs the rest', { skip: !ba
   const r = spawnSync('bash', [path.join(__dirname, '..', 'cloud', 'setup.sh')], { encoding: 'utf8', env: { ...process.env, HOME: home, PATH: bin + path.delimiter + process.env.PATH } });
   assert.strictEqual(r.status, 0);
   assert.match(r.stderr, /could not fetch hooks\/statusline\.js, continuing/);
-  for (const f of ['CLAUDE.md', 'hooks/guard.js', 'hooks/session-context.js', 'hooks/prompt-check.js', 'settings.json'])
+  for (const f of ['CLAUDE.md', 'hooks/guard.js', 'hooks/session-context.js', 'settings.json'])
     assert.ok(fs.existsSync(path.join(home, '.claude', f)), f);
 });
 

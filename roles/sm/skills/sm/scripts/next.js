@@ -1,9 +1,10 @@
 #!/usr/bin/env node
-// Usage: node next.js <owner/repo> [unattended]  (unattended also skips human-step items)
+// Usage: node next.js <owner/repo> [unattended]  (unattended also skips human-step items, and issues without `ready` that the kitchen or an outsider opened)
 // Prints the next issue to work on, or exactly "BACKLOG EMPTY". GitHub access: gh api (REST) only.
 const { execFileSync } = require('node:child_process');
 
 const SKIP = ['blocked', 'needs-you', 'in-progress', 'epic'];
+const TRUSTED = ['OWNER', 'MEMBER', 'COLLABORATOR'];
 const TYPES = ['bug', 'story', 'chore'];
 
 const names = (issue) => issue.labels.map((l) => (typeof l === 'string' ? l : l.name).toLowerCase());
@@ -25,8 +26,14 @@ function pickNext(issues, unattended = false) {
   const open = new Set(issues.filter((i) => !i.pull_request).map((i) => i.number));
   const eligible = issues.filter((i) => {
     if (i.pull_request) return false;
-    if (names(i).some((n) => SKIP.includes(n))) return false;
+    // `approved` is the user's yes to the recommendations of a parked item, so it lifts `needs-you` (and nothing else).
+    const approved = names(i).includes('approved');
+    if (names(i).some((n) => SKIP.includes(n) && !(approved && n === 'needs-you'))) return false;
     if (unattended && names(i).includes('human-step')) return false;
+    // Anyone can open an issue in a public repo; only collaborators can label it.
+    if (unattended && i.author_association && !TRUSTED.includes(i.author_association) && !names(i).includes('ready')) return false;
+    // The kitchen must not feed itself. Issues it filed before `from-kitchen` existed are known by their text.
+    if (unattended && !approved && !names(i).includes('ready') && (names(i).includes('from-kitchen') || /^Found while working on #\d+/m.test(i.body || ''))) return false;
     return !blockers(i.body).some((n) => n !== i.number && open.has(n));
   });
   const key = (i) => {

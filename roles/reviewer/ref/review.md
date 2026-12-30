@@ -31,6 +31,8 @@ Also flag behavior nobody asked for (scope creep) as Important.
 Standard: `${CLAUDE_PLUGIN_ROOT}/ref/lean.md`. Flag, with the usual confidence and severity:
 - Duplication of code already in the repo, not only within the change.
 - Complexity beyond what the criteria need.
+- Docs or comments beyond the Docs section of the standard (Minor).
+- A new test that proves only what another one already proves (Minor, and `redundant-test` under Friction).
 - Performance or memory against a stated criterion; UX states the criteria name.
 Count Minor entries across all axes: at most 5 in total.
 

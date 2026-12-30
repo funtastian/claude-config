@@ -19,7 +19,7 @@ Measured native figures: Dev 23-51K (one lane L Dev 96K), Reviewer 29-46K (one s
 ### Lane M
 | Role | Budget | Dispatches | Basis |
 |---|---|---|---|
-| BA | 40K | 1-2 | native 23-40K (#15) |
+| BA | 40K | 1-2 (second only if the user objects) | native 23-40K (#15) |
 | Dev | 60K | 1-3 | native 23-51K (#15) |
 | Tester | 30K | 1-2 | native 23K (#15) |
 | Reviewer | 50K | 1-2 | native 29-46K (#15, #9) |
@@ -27,7 +27,7 @@ Measured native figures: Dev 23-51K (one lane L Dev 96K), Reviewer 29-46K (one s
 ### Lane L
 | Role | Budget | Dispatches | Basis |
 |---|---|---|---|
-| BA | 40K | 1-3 (two question rounds, one revise) | estimate from lane M BA (40K) |
+| BA | 40K | 1-3 (objection, one conflict revise) | estimate from lane M BA (40K) |
 | Explorer | 60K | 1-2 (second only if a revise changes scope) | estimate, no native figure yet |
 | Architect | 150K | 1-3 (handback, coverage re-dispatch) | native 143K (#18) |
 | Dev | 100K | 1-3 | native 96K (#18) |

@@ -26,7 +26,6 @@ test('AC1: cloud settings are valid JSON without an ExitPlanMode hook, other hoo
   const s = JSON.parse(raw);
   assert.ok(!/ExitPlanMode/.test(raw));
   assert.ok(s.hooks.PreToolUse.length >= 1);
-  assert.ok(s.hooks.UserPromptSubmit.length >= 1);
   assert.ok(s.hooks.SessionStart.length >= 1);
   assert.ok(s.statusLine);
 });

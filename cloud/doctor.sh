@@ -16,7 +16,7 @@ if [ -f "$C/CLAUDE.md" ]; then
 else bad "~/.claude/CLAUDE.md missing (setup script not run?)"; fi
 
 echo "== hooks"
-for h in guard.js session-context.js prompt-check.js; do [ -f "$C/hooks/$h" ] && ok "$h" || bad "$h"; done
+for h in guard.js session-context.js; do [ -f "$C/hooks/$h" ] && ok "$h" || bad "$h"; done
 if [ -f "$C/settings.json" ]; then
   echo "  settings.json hook events: $(node -e 'try{console.log(Object.keys(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).hooks||{}).join(", "))}catch(e){console.log("unreadable")}' "$C/settings.json")"
 else bad "~/.claude/settings.json"; fi
@@ -37,8 +37,6 @@ SC=$(printf '{"cwd":"%s"}' "$PWD" | node "$C/hooks/session-context.js" 2>&1)
 [ -n "$SC" ] && ok "session-context.js prints: $(echo "$SC" | sed -n 2p)" || bad "session-context.js printed nothing for cwd $PWD"
 G=$(printf '{"tool_input":{"command":"git push --force"}}' | node "$C/hooks/guard.js" 2>&1)
 echo "$G" | grep -q '"ask"' && ok "guard.js asks on force push" || bad "guard.js: ${G:-no output}"
-T0=$(date +%s); PC=$(printf '{"prompt":"make it better","transcript_path":""}' | node "$C/hooks/prompt-check.js" 2>&1)
-[ -n "$PC" ] && ok "prompt-check.js nudges on 'make it better' ($(( $(date +%s) - T0 ))s)" || bad "prompt-check.js printed nothing ($(( $(date +%s) - T0 ))s): nested claude -p may not work here"
 
 echo "== hooks inside a real nested session (debug log)"
 L=$(mktemp); timeout 120 claude -p "reply ok" --model claude-haiku-5-5 --no-session-persistence --debug-file "$L" >/dev/null 2>&1

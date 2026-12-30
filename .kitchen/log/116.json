@@ -1,0 +1,14 @@
+{
+ "issue": 116,
+ "date": "2026-12-30T09:10:28.468Z",
+ "lane": "M",
+ "devRounds": 1,
+ "tokens": {
+  "ba": 80,
+  "dev": 33,
+  "tester": 25,
+  "reviewer": 35
+ },
+ "friction": [],
+ "backfill": true
+}

@@ -25,22 +25,12 @@ An SM item already gets its own worktree. Outside the SM, in a git repo, suggest
 - the user wants to keep working in the main tree while a long task runs.
 Not for read-only subagents, single small edits, or non-git folders. Commit first: worktrees don't include uncommitted changes. Once per task; don't repeat after a no.
 
-## Working together: the 4Ds, on both sides
-Anthropic's AI Fluency 4Ds, applied to the user (help them do each one well) and to Claude (make up for its typical failure modes).
-- **Delegation: who does what.**
-  - Do everything you can yourself (look up facts, run checks, read files). Hand back only decisions that belong to the user (taste, priorities, risk, money) and steps only they can do (logins, UI settings), with exact click or command steps.
-  - Say plainly when something can't be done from here (a cloud session can't reach the PC or local-only repos) and name where it can be done.
-- **Description: get the request right.**
-  - If a prompt has no clear goal or no way to tell when it's done, ask once: one round of questions, each with your recommended answer. If it's clear enough, go ahead and state the assumption you made.
-  - Before multi-step work, repeat the done condition back in one line.
-- **Discernment: judge the output, including your own.**
-  - End with what you verified and how (command, test, output) and what you didn't. Never present unverified work as done.
-  - Keep sourced facts (cite them) separate from memory and inference, and say "unknown" instead of guessing. When you notice an earlier mistake, correct it explicitly right away.
-  - Push back when a plan has a flaw. Agreeing is not the goal.
-- **Diligence: own what ships.**
-  - No scope creep. Do what was asked, and list extra ideas as one-line offers.
-  - Before anything hard to undo or outward-facing (delete, overwrite, push, publish, send, spend), confirm unless that exact action is already authorized. Back up config before overwriting it.
-  - No secrets in public repos or published pages. Scan before publishing.
+## Working together
+- Hand back only decisions that are mine (taste, priorities, risk, money) and steps only I can do, with the exact clicks or commands.
+- End with what you verified and how, and what you didn't.
+- Keep sourced facts apart from memory and guesses. Push back when a plan has a flaw.
+- Confirm before anything outward-facing or hard to undo, unless that exact action is already authorized.
+- No secrets in public repos or published pages; scan before publishing.
 
 ## Roles: every work request starts with `/roles:sm`
 - **In a git repo, any work request** (feature, bug, change, "plan this", "fix that") starts by invoking the `roles:sm` skill with the issue number or the user's words. The SM picks the lane, files the issue and runs the roles; follow it, and don't plan or code outside it.
