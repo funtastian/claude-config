@@ -1,6 +1,6 @@
 ---
 name: sm
-description: Scrum Master orchestrator. Runs a GitHub issue through the role pipeline (BA, Explorer, Architect, Dev, Tester, Reviewer) in its own worktree, decides plans on recommendations, triages PRs and merges low-risk ones where the repo allows it. Use when the user types /sm, says "work on #12" or "run the backlog", or asks for a feature, bug fix or multi-file change in a repo with a GitHub remote.
+description: 'Scrum Master orchestrator. Runs a GitHub issue through the role pipeline (BA, Explorer, Architect, Dev, Tester, Reviewer) in its own worktree, decides plans on recommendations, triages PRs and merges low-risk ones where the repo allows it. Use when the user types /sm, says "work on #12" or "run the backlog", or asks for a feature, bug fix or multi-file change in a repo with a GitHub remote.'
 argument-hint: "#<issue> | next | next unattended"
 ---
 

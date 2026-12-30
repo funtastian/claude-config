@@ -479,6 +479,21 @@ test('findings become issues, not fix rounds (#116)', () => {
   assert.match(sm.slice(sm.indexOf('## 11.')), /through step 8/);
 });
 
+test('frontmatter values with " #" or ": " are quoted, so YAML keeps the whole value (#128)', () => {
+  const quoted = /^('([^']|'')*'|"([^"\\]|\\.)*")$/;
+  const bad = [];
+  for (const dir of [root, path.join(root, '..', 'skills')]) {
+    for (const rel of fs.readdirSync(dir, { recursive: true }).filter((f) => f.endsWith('.md'))) {
+      const file = path.join(dir, rel);
+      if (!/^---\r?\n/.test(fs.readFileSync(file, 'utf8'))) continue;
+      for (const [key, value] of Object.entries(frontmatter(file))) {
+        if (/ #|: /.test(value) && !quoted.test(value)) bad.push(`${path.relative(path.join(root, '..'), file)} ${key}`);
+      }
+    }
+  }
+  assert.deepStrictEqual(bad, []);
+});
+
 test('SM skill names lane T for text changes and lane L for security-sensitive rules (#126)', () => {
   const lanes = read('sm/skills/sm/SKILL.md').split('## 2. Pick the lane')[1].split('\n## ')[0];
   assert.match(lanes, /\*\*T\*\*[^\n]*only text changes \(rules, prompts, skills, docs[^\n]*where an assertion looks[^\n]*not XS or S[^\n]*large rule set[^\n]*BA → Dev → Reviewer/);

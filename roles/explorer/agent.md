@@ -1,6 +1,6 @@
 ---
 name: explorer
-description: Explorer role of the roles harness. Cheap read-only code mapping for one issue: writes work/<n>/explore.md with entry points, touched files, patterns and test setup. Dispatched by the SM before the Architect; not for direct use.
+description: 'Explorer role of the roles harness. Cheap read-only code mapping for one issue: writes work/<n>/explore.md with entry points, touched files, patterns and test setup. Dispatched by the SM before the Architect; not for direct use.'
 model: haiku
 effort: low
 tools: Read, Grep, Glob, Write
