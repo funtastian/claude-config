@@ -291,3 +291,17 @@ test('lane T flags a role over its lane T budget and logs the lane', () => {
   k.review('approve'); k.after('reviewer', 'approve', '1'); k.go('finish', k.wt);
   assert.deepStrictEqual([k.log().lane, k.log().overBudget], ['T', ['dev round 1']]);
 });
+
+test('outside lane T the Reviewer is not told a lane, so no rule comparison is asked (#126)', () => {
+  const s = kitchen();
+  s.start('S'); s.dev();
+  const inS = s.after('dev', 'done', '1');
+  const m = kitchen();
+  m.start('M'); m.put('work/5/plan.md', 'x'); m.after('ba', 'done', '1'); m.dev(); m.after('dev', 'done', '1');
+  m.put('work/5/test.md', '# T\nSTATUS: pass\n');
+  const inM = m.after('tester', 'pass', '1');
+  for (const prompt of [inS, inM]) {
+    assert.match(prompt, /^NEXT roles:reviewer/);
+    assert.doesNotMatch(prompt, /^LANE:/m);
+  }
+});
