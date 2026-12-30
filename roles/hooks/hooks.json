@@ -1,0 +1,13 @@
+{
+  "description": "Records a trace of every role run for the tasting",
+  "hooks": {
+    "SubagentStop": [
+      {
+        "matcher": "^roles:(ba|explorer|architect|dev|tester|reviewer)$",
+        "hooks": [
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/tasting/skills/tasting/scripts/trace.js\" hook", "timeout": 30 }
+        ]
+      }
+    ]
+  }
+}
