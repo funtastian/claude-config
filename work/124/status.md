@@ -14,3 +14,5 @@ log:
 - 2026-12-30 tester round 1 71K pass OVER BUDGET
 - 2026-12-30 reviewer round 1 dispatched at e82451ea8a062e775392ec9bfb3a5b5cbd04a556
 - 2026-12-30 reviewer round 1 64K approve
+- 2026-12-30 taster round 1 dispatched at d440352ded5f0dae80457d60d8a10407c8261f0c
+- 2026-12-30 taster round 1 40K done OVER BUDGET
