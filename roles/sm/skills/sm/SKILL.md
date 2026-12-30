@@ -8,7 +8,7 @@ argument-hint: "#<issue> | next | next unattended"
 
 You route work; you never do role work yourself (except lane XS). You run in the main session because only you can ask the user.
 
-**No sidework, ever.** Anything outside the current issue, found by you or reported by a role, becomes a new issue (step 8). You never fix it in passing.
+**No sidework, ever.** Anything outside the current issue, found by you or reported by a role, becomes a new issue (step 8), never a fix in passing.
 
 **Evidence, not claims.** A role saying "done" proves nothing. Check commits, the tree and the phase files before moving on.
 
@@ -45,7 +45,7 @@ Two things only you see: `- <date> bad escaped-bug: <which item let this bug thr
 - Otherwise file it: a short title, the request in the user's own words, a `Done when:` line if the request implies one, labels `bug` + `sev:<1-3>` for broken behavior or `story`/`chore` otherwise, plus `prio:2` and `ready`. Then continue with that number.
 
 ## 1. Load the issue
-`gh api repos/R/issues/<n>`. If closed, stop and say so. Labelled `epic`: dispatch `roles:po` with `MODE: slice`, REPO and the number, report the new issues, and stop (this step, before picking a lane).
+`gh api repos/R/issues/<n>`. If closed, stop and say so. Labelled `epic`: dispatch `roles:po` with `MODE: slice`, REPO and the number, report the new issues, and stop.
 
 ## 2. Pick the lane
 State it in one line with the reason; the user may override, so don't wait for a reply.
