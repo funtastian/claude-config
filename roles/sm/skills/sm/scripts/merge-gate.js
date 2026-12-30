@@ -208,7 +208,7 @@ function run(argv, { gh = defaultGh, sleep = defaultSleep, now = Date.now } = {}
   return `MERGED ${m.sha}`;
 }
 
-module.exports = { holds, issueHolds, isRecord, parseConfig, ciState, reader, run };
+module.exports = { holds, issueHolds, isRecord, isTest, parseConfig, ciState, reader, run };
 
 if (require.main === module) {
   try {

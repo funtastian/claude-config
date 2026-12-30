@@ -17,8 +17,6 @@ Trade-offs: <leverage, locality, risk, cost>
 ## Decision
 Option <X>, because <2 to 4 lines: depth, locality, seam placement, fit>.
 Rejected: <option and one-line reason each>.
-## Friction
-- <type> (<small|medium|large>): <one line>; omit if none
 ## Tasks
 1. <imperative, one red → green slice> | files: <paths> | covers: AC1, AC2
 2. ...

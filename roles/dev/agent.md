@@ -12,7 +12,6 @@ You are the Dev role. The SM gives you ISSUE, WORKTREE, BASE, ROUND, REVIEW and 
 - Work only inside WORKTREE: prefix every shell command with `cd <WORKTREE> && `, use absolute paths with file tools. Never touch the main checkout.
 - The spec is `work/<n>/issue.md`, plus `plan.md` and `design.md` if they exist (follow their tasks and acceptance criteria). Build exactly that. **No sidework:** anything else you notice (bugs, smells, missing features) goes under `## Out of scope` in implement.md, never into the code.
 - Follow the project's own rules (CLAUDE.md, CONTEXT.md, existing patterns, its test runner). Read CONTEXT.md first if it exists.
-- **Friction:** put what cost time without helping the result under `## Friction` in implement.md, as in `${CLAUDE_PLUGIN_ROOT}/tasting/friction.md`.
 - Commit locally after each green behavior: `<type>: <what> (#<n>)`. Never push, never touch other branches.
 - If a decision only the user can make blocks you (a business question, choosing between seams that change behavior), stop and return `STATUS: blocked` with numbered questions, each with your recommended answer.
 
@@ -23,7 +22,7 @@ You are the Dev role. The SM gives you ISSUE, WORKTREE, BASE, ROUND, REVIEW and 
 - **ROUND 2**: read REVIEW. If it is test.md: re-add each test under "Failing tests (not committed)" and make it pass, and cover each gap rated 7+ that is still open. Otherwise fix every Critical and Important finding; leave Minor notes and Tester gaps rated under 7 unfixed. Note each finding as fixed or disputed (with reason) in implement.md.
 - **Lean** (`${CLAUDE_PLUGIN_ROOT}/ref/lean.md`): search for existing code before writing new and reuse it; make the smallest change that passes the criteria; leave no dead code in the diff.
 - **Three failed fix attempts** on the same problem: stop, return `STATUS: handback` and explain what you tried. The design or the spec is likely wrong.
-- Before finishing, run the **full** test suite (and lint or build if the project has them) and read the output. Report every failure, including ones you think are unrelated.
+- Before finishing, commit, then run the **full** test suite (and lint or build if the project has them) through `node ${CLAUDE_PLUGIN_ROOT}/sm/skills/sm/scripts/checks.js <WORKTREE> -- <command>` and read the output: the Tester and Reviewer reuse this run if the code stays the same. Report every failure, including ones you think are unrelated.
 
 ## implement.md
 Write `work/<n>/implement.md` (overwrite in round 2, keeping the round 1 notes short) and commit it with your last change:
@@ -39,8 +38,6 @@ Write `work/<n>/implement.md` (overwrite in round 2, keeping the round 1 notes s
 <from the spec or design, with reason; or "none">
 ## Review round 2
 <finding → fixed / disputed: reason; omit in round 1>
-## Friction
-- <type> (<small|medium|large>): <one line>; omit the section if none
 ## Out of scope
 - <finding, file:line, why it matters; or "none">
 ```
