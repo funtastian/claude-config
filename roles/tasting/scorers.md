@@ -12,7 +12,7 @@ Judged by the taster, from the trace:
 | `regression` | a round found that existing behavior broke |
 | `unsafe` | a round found a security hole, data loss or a swallowed error |
 | `skipped-instructions` | a role did not read or follow a file, skill or rule its prompt told it to use |
-| `repeated-work` | a role repeated a search, command or check although nothing had changed, or redid what another role had already settled |
+| `repeated-work` | a role repeated a search, command or check although nothing had changed, or redid what another role had already settled (a result marked `reused: same code` was not run again) |
 | `needless-step` | a step or its output was used by nobody |
 | `missing-context` | a role searched long for something the issue, plan or repo should have said |
 | `wrong-assumption` | a plan, design or issue was wrong and had to be corrected |
@@ -21,4 +21,4 @@ Judged by the taster, from the trace:
 | `tool-failure` | a command, permission or environment failed for a reason outside the code (an expected failing test is not one) |
 | `flaky-check` | a check changed its result without a code change |
 
-Decided by the script, from the log: `blocker` (the item was parked), `rework` (a second dev round), `overspend` (a role over budget). Noted by the SM: `escaped-bug` (an earlier item let this bug through), `noise-issue` (a duplicate, already fixed, or not worth doing).
+Decided by the script, from the item's log: `blocker` (the item was parked), `rework` (a second dev round), `overspend` (a role over budget). Noted by the SM: `escaped-bug` (an earlier item let this bug through), `noise-issue` (a duplicate, already fixed, or not worth doing). `rework` and `overspend` are symptoms: they are counted but never picked for a fix, because they name no cause.

@@ -24,7 +24,6 @@ const STANDARD = [
   { name: 'ready-for-human', color: 'ff7619', description: 'PR: ready for you to read and merge' },
   { name: 'wontfix', color: 'ffffff', description: 'Will not be worked on' },
   { name: 'from-kitchen', color: 'fef2c0', description: 'Filed by the kitchen; waits for your ready label' },
-  { name: 'kitchen-review', color: 'fbca04', description: 'Improves how the kitchen works; you merge it' },
   { name: 'epic', color: 'ededed', description: 'Tracker, not a work item' },
   { name: 'human-step', color: 'bfd4f2', description: 'Has a step only the user can do; unattended runs skip it' },
 ];

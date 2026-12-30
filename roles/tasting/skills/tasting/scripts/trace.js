@@ -1,15 +1,14 @@
 #!/usr/bin/env node
-// Traces of role runs, in the entry format of Beads' interactions.jsonl: append-only, one event per line, ratings are `label` entries
-// that point at a parent. Kept in <git common dir>/kitchen-traces/<issue>.jsonl: traces hold prompts and output, so they are never pushed.
-// Usage: node trace.js hook                      (SubagentStop hook, JSON on stdin; never fails the session)
-//        node trace.js digest <worktree> <issue> writes the short version and the diff for the judge, prints their paths
+// Traces of role runs, in the entry format of Beads' interactions.jsonl: append-only, one event per line.
+// Kept whole in <git common dir>/kitchen-traces/<issue>.jsonl on this machine; pack() makes the short, masked version for the judge.
+// Usage: node trace.js hook   (SubagentStop hook, JSON on stdin; never fails the session)
 const { execFileSync } = require('node:child_process');
 const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 
-const DIGEST_MAX = 40000;
-const DIFF_MAX = 30000;
+const DIGEST_MAX = 20000; // chars; about 2 per token, so the judge reads some 17K tokens in all
+const DIFF_MAX = 12000;
 const KEEP_DAYS = 90;
 
 const SECRETS = [
@@ -19,9 +18,13 @@ const SECRETS = [
   [/(\/\/[^/\s:@]+:)[^/\s@]+@/g, '$1[secret]@'],
   [/((?:password|passwd|secret|token|api[_-]?key|private[_-]?key|credential)s?["']?\s*[=:]\s*["']?)[^\s"',;]{6,}/gi, '$1[secret]'],
 ];
+const hasSecret = (t) => SECRETS.slice(0, 4).some(([re]) => t.search(re) >= 0); // without the last one, which also matches ordinary code
 const mask = (t) => SECRETS.reduce((s, [re, to]) => s.replace(re, to), t);
 const cut = (t, n) => (t.length > n ? `${t.slice(0, Math.ceil(n / 2))} […] ${t.slice(-Math.floor(n / 2))}` : t);
 const clean = (t, n) => cut(mask(String(t || '')).trim(), n);
+// The same two long paths stood in every command: they cost most of the trace, and cutting them hid a mistyped one from the judge.
+const PLUGIN = /[^\s'"=]*[\\/]\.claude[\\/]plugins[\\/](?:synced[\\/][^\\/\s]+[\\/]roles|cache[\\/][^\\/\s]+[\\/]roles[\\/][^\\/\s'";:)]+)(?=[\\/\s'";:)]|$)/g;
+const shorten = (t, wt) => String(t || '').replaceAll(wt || '\0', '.').replace(PLUGIN, '<plugin>').replace(/^cd \.(?:\/)? *(?:&&|;) */, '');
 const git = (wt, ...a) => execFileSync('git', ['-C', wt, ...a], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] });
 
 const dir = (wt) => path.join(path.resolve(wt, git(wt, 'rev-parse', '--git-common-dir').trim()), 'kitchen-traces');
@@ -38,9 +41,15 @@ const id = (...parts) => `int-${crypto.createHash('sha256').update(parts.join('\
 const blocks = (e) => { const c = e.message && e.message.content; return typeof c === 'string' ? [{ type: 'text', text: c }] : Array.isArray(c) ? c : []; };
 const plain = (c) => (typeof c === 'string' ? c : Array.isArray(c) ? c.map((b) => b.text || '').join('\n') : '');
 
+const inputOf = (i) => i.command || i.message || (i.file_path ? [i.file_path, i.offset && `from ${i.offset}`, i.limit && `${i.limit} lines`].filter(Boolean).join(' ') : JSON.stringify(i));
+// The lines of an output that say how it went; commands often pipe to tail, so the exit code does not.
+// Lines that start like Markdown are a role's notes being read, not a result.
+const signal = (t) => t.split('\n').filter((l) => !/^\s*[-*#|>`]/.test(l) && /^(PASS|FAIL)(ED)?\b|\b\d+ (passed|failed)\b|\b\w*Error: |not found|No such file|denied|^fatal:/.test(l)).slice(0, 6).join(' / ');
+
 function entries(transcript, base) {
   const lines = transcript.split('\n').flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } });
   const results = new Map(lines.flatMap(blocks).filter((b) => b.type === 'tool_result').map((b) => [b.tool_use_id, b]));
+  const clip = (t, n) => clean(shorten(t, base.wt), n);
   const out = [];
   let prompt = plain((lines.find((e) => e.type === 'user') || { message: {} }).message.content);
   lines.forEach((e, i) => {
@@ -49,14 +58,14 @@ function entries(transcript, base) {
     blocks(e).forEach((b, j) => {
       const key = id(base.agent, e.uuid || i, j);
       if (b.type === 'text' && b.text.trim()) {
-        out.push({ id: key, kind: 'llm_call', ...at, model: e.message.model, ...(prompt && { prompt: clean(prompt, 4000) }), response: clean(b.text, 2000), extra: { round: base.round } });
+        out.push({ id: key, kind: 'llm_call', ...at, model: e.message.model, ...(prompt && { prompt: clip(prompt, 4000) }), response: clip(b.text, 2000), extra: { round: base.round } });
         prompt = '';
       } else if (b.type === 'tool_use') {
         const r = results.get(b.id);
         const text = r ? plain(r.content) : '';
         const code = r && r.is_error ? Number((text.match(/^(?:Error: )?Exit code (\d+)/) || [])[1] || 1) : 0;
-        out.push({ id: key, kind: 'tool_call', ...at, tool_name: b.name, exit_code: r ? code : -1, ...(code && { error: clean(text, 600) }),
-          extra: { round: base.round, input: clean(b.input && (b.input.command || b.input.file_path) ? b.input.command || b.input.file_path : JSON.stringify(b.input || {}), 500), output: clean(text, 600) } });
+        out.push({ id: key, kind: 'tool_call', ...at, tool_name: b.name, exit_code: r ? code : -1, ...(code && { error: clip(text, 600) }),
+          extra: { round: base.round, input: clip(inputOf(b.input || {}), 500), output: clip(text, 600), signal: clip(signal(text), 300) } });
       }
     });
   });
@@ -74,7 +83,7 @@ function hook(input) {
   const status = path.join(wt, 'work', n, 'status.md');
   const rounds = fs.existsSync(status) ? [...fs.readFileSync(status, 'utf8').matchAll(new RegExp(`^- \\S+ ${role} round (\\d+) dispatched`, 'gm'))] : [];
   const known = new Set(load(wt, n).map((e) => e.id));
-  append(wt, n, entries(text, { agent: input.agent_id, actor: role, issue_id: n, round: rounds.length ? Number(rounds.pop()[1]) : 1 }).filter((e) => !known.has(e.id)));
+  append(wt, n, entries(text, { agent: input.agent_id, actor: role, issue_id: n, wt, round: rounds.length ? Number(rounds.pop()[1]) : 1 }).filter((e) => !known.has(e.id)));
   for (const f of fs.readdirSync(dir(wt))) {
     const p = path.join(dir(wt), f);
     if (Date.now() - fs.statSync(p).mtimeMs > KEEP_DAYS * 864e5) fs.rmSync(p);
@@ -97,54 +106,34 @@ function repeats(list) {
   return out.map(([e, ids]) => `- ${e.actor} ${e.tool_name} ×${ids.length} [${ids.join(' ')}]: ${cut(e.extra.input, 120)}`);
 }
 
+const READS = /^(Read|Grep|Glob)$/; // what a file said does not matter, that it was read does
 function digestText(list) {
-  const render = (outLen) => {
+  const render = ([inLen, outLen]) => {
     let run = '';
-    return list.filter((e) => e.kind !== 'label').flatMap((e) => {
+    const one = (t, n) => cut(t.replace(/\s+/g, ' '), n);
+    return list.flatMap((e) => {
       const head = `## ${e.actor} round ${e.extra.round}`;
       const lines = head === run ? [] : [`\n${head}`];
       run = head;
-      const one = (t, n) => cut(t.replace(/\s+/g, ' '), n);
-      if (e.prompt) lines.push(`prompt: ${one(e.prompt, 600)}`);
-      if (e.kind === 'llm_call') lines.push(`[${short(e)}] says: ${one(e.response, Math.max(120, outLen * 2))}`);
-      else lines.push(`[${short(e)}] ${e.tool_name}${e.exit_code > 0 ? ` EXIT ${e.exit_code}` : ''}: ${one(e.extra.input, Math.max(100, outLen))}${outLen && e.extra.output ? ` → ${one(e.extra.output, e.exit_code > 0 ? outLen * 2 : outLen)}` : ''}`);
-      return lines;
+      if (e.kind === 'llm_call') return [...lines, `[${short(e)}] says: ${one(e.response, inLen)}`];
+      const out = e.exit_code > 0 ? e.error : READS.test(e.tool_name) ? '' : e.extra.signal;
+      return [...lines, `[${short(e)}] ${e.tool_name}${e.exit_code > 0 ? ` EXIT ${e.exit_code}` : ''}: ${one(e.extra.input, inLen)}${out ? ` → ${one(out, outLen)}` : ''}`];
     }).join('\n');
   };
   const rep = repeats(list);
   const top = rep.length ? `# Repeated without an edit in between\n${rep.join('\n')}\n` : '';
-  for (const len of [300, 120, 0]) { const t = top + render(len); if (t.length <= DIGEST_MAX || !len) return cut(t, DIGEST_MAX); }
+  const sizes = [[400, 300], [240, 200], [160, 150], [100, 100]].map((x) => top + render(x));
+  return cut(sizes.find((t) => t.length <= DIGEST_MAX) || sizes.pop(), DIGEST_MAX);
 }
 
-function digest(wt, n, base) {
+function pack(wt, n, base) {
   const list = load(wt, n);
-  if (!list.some((e) => e.kind !== 'label')) return null;
-  const out = [path.join(dir(wt), `${n}.digest.md`), path.join(dir(wt), `${n}.diff`)];
-  fs.writeFileSync(out[0], digestText(list), { mode: 0o600 });
-  fs.writeFileSync(out[1], cut(mask(git(wt, 'diff', base, 'HEAD', '--', '.', ':!work', ':!.kitchen')), DIFF_MAX), { mode: 0o600 });
-  return out;
+  return list.length ? { trace: digestText(list), diff: cut(mask(git(wt, 'diff', '-U1', base, 'HEAD', '--', '.', ':!work', ':!.kitchen')), DIFF_MAX) } : null;
 }
 
-// verdicts: [{scorer, verdict, role, ids, reason}]. A fail must point at real entries, or it counts as insufficient.
-function label(wt, n, verdicts) {
-  const list = load(wt, n).filter((e) => e.kind !== 'label');
-  const checked = verdicts.map((v) => {
-    const found = v.ids.map((i) => list.find((e) => e.id.startsWith(i))).filter(Boolean);
-    const ok = v.verdict !== 'fail' || (found.length && found.length === v.ids.length);
-    return { ...v, ids: found.map((e) => e.id), verdict: ok ? v.verdict : 'insufficient', reason: mask(ok ? v.reason : `no such trace entry: ${v.reason}`) };
-  });
-  append(wt, n, checked.filter((v) => v.verdict !== 'insufficient').flatMap((v) => (v.ids.length ? v.ids : [(list[0] || {}).id]).map((parent) => ({
-    id: id(parent, v.scorer, Date.now()), kind: 'label', created_at: new Date().toISOString(), actor: 'taster', issue_id: String(n), parent_id: parent,
-    label: v.verdict === 'fail' ? 'bad' : 'good', reason: v.reason, extra: { scorer: v.scorer } }))));
-  return checked;
-}
-
-module.exports = { mask, entries, hook, load, repeats, digestText, digest, label };
+module.exports = { mask, hasSecret, entries, hook, load, repeats, digestText, pack };
 
 if (require.main === module) {
-  const [cmd, wt, n] = process.argv.slice(2);
-  if (cmd === 'hook') { try { hook(JSON.parse(fs.readFileSync(0, 'utf8'))); } catch { /* a trace is never worth a failed session */ } } else if (cmd === 'digest' && wt && /^\d+$/.test(n || '')) {
-    const status = fs.readFileSync(path.join(wt, 'work', n, 'status.md'), 'utf8');
-    console.log((digest(wt, n, status.match(/\bbase: *(\S+)/)[1]) || ['no trace']).join('\n'));
-  } else { console.error('usage: trace.js hook | digest <worktree> <issue>'); process.exit(1); }
+  if (process.argv[2] !== 'hook') { console.error('usage: trace.js hook'); process.exit(1); }
+  try { hook(JSON.parse(fs.readFileSync(0, 'utf8'))); } catch { /* a trace is never worth a failed session */ }
 }
