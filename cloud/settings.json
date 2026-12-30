@@ -24,18 +24,6 @@
           }
         ]
       }
-    ],
-    "UserPromptSubmit": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node \"$HOME/.claude/hooks/prompt-check.js\"",
-            "timeout": 30,
-            "statusMessage": "Checking prompt clarity"
-          }
-        ]
-      }
     ]
   },
   "statusLine": {

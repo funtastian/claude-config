@@ -10,7 +10,6 @@ Portable, secret-free Claude Code config: one source of truth for the PC and for
 - Skills adapted from pstack (`roles/kitchen/skills/`): `/roles:create-verification-skill` teaches a repo to prove changes in the running app, `/roles:correct` makes a repeated mistake impossible, `/roles:eval-prompt` tests a changed role prompt blind against the old one.
 - `hooks/guard.js`: PreToolUse guard (denies catastrophic commands, asks before risky git).
 - `hooks/session-context.js`: SessionStart git state + the `/roles:sm` pointer.
-- `hooks/prompt-check.js`: cloud-only UserPromptSubmit check. Haiku flags vague prompts with a one-line hint and never blocks.
 - `hooks/statusline.js`: status line `model | ctx % | folder | branch[*]`, shared by PC and cloud (cloud installs it via setup.sh; the PC still uses its own copy until switched).
 - `skills/brief/`: the `/brief` skill (uploaded to the claude.ai account, so it loads everywhere).
 - `cloud/settings.json`: user-level settings for cloud sessions (the hooks above, the status line).
