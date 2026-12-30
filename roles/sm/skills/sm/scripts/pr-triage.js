@@ -1,10 +1,12 @@
 #!/usr/bin/env node
 // Usage: node pr-triage.js <owner/repo> [pr] [--dry-run]
-// Sets one `triage:` label and one comment per open PR; prints one line each, the user's first. Never merges or closes. gh api (REST) only.
+// Sets one state label (the defaults of mattpocock/skills triage) and one comment per open PR; prints one line each, the user's first. Never merges or closes. gh api (REST) only.
 const { execFileSync } = require('node:child_process');
 const { holds, issueHolds, isRecord, parseConfig, reader } = require('./merge-gate.js');
 
 const MARK = '<!-- roles:triage -->';
+const LABEL = { 'needs-you': 'ready-for-human', 'needs-fix': 'ready-for-agent', waiting: 'needs-triage', 'auto-merge': 'ready-for-agent' };
+const USER_ONLY = ['needs-info', 'wontfix']; // never set or overruled here
 const TRUSTED = ['OWNER', 'MEMBER', 'COLLABORATOR'];
 // In print order.
 const NEXT = {
@@ -57,9 +59,10 @@ function run(argv, gh = defaultGh) {
     const t = classify({ pr, issueLabels, files: list(`repos/${repo}/pulls/${n}/files?per_page=100`), ci: ci(pr.head.sha), config });
     rows.push({ n, title: pr.title, ...t });
     if (dry) continue;
-    const want = `triage:${t.next}`;
+    const want = LABEL[t.next];
     const have = pr.labels.map((l) => l.name);
-    for (const old of have.filter((l) => l.startsWith('triage:') && l !== want)) gh(['api', '-X', 'DELETE', `repos/${repo}/issues/${n}/labels/${old}`]);
+    if (have.some((l) => USER_ONLY.includes(l))) continue;
+    for (const old of have.filter((l) => Object.values(LABEL).includes(l) && l !== want)) gh(['api', '-X', 'DELETE', `repos/${repo}/issues/${n}/labels/${old}`]);
     if (!have.includes(want)) gh(['api', `repos/${repo}/issues/${n}/labels`, '-f', `labels[]=${want}`]);
     if (t.outside) continue; // no automatic comments on other people's PRs
     const body = comment(t);

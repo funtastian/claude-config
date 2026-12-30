@@ -45,17 +45,17 @@ function fake(prs, comments = []) {
 }
 
 test('all open PRs: the ones for the user come first, labels and one comment are set', () => {
-  const g = fake([{ ...pr(), files: [f('a.py')] }, { ...pr({ number: 8, title: 'Deps', labels: [{ name: 'triage:auto-merge' }] }), files: [f('package.json')] }]);
+  const g = fake([{ ...pr(), files: [f('a.py')] }, { ...pr({ number: 8, title: 'Deps', labels: [{ name: 'ready-for-agent' }] }), files: [f('package.json')] }]);
   const out = run(['o/r'], g.gh).split('\n');
   assert.match(out[0], /^needs-you #8 high risk, 1 lines — Deps \| dependencies/);
   assert.match(out[1], /^auto-merge #7 low risk/);
-  assert.ok(g.writes.some((w) => w.includes('DELETE') && w.includes('issues/8/labels/triage:auto-merge')));
-  assert.ok(g.writes.some((w) => w.includes('issues/8/labels -f labels[]=triage:needs-you')));
+  assert.ok(g.writes.some((w) => w.includes('DELETE') && w.includes('issues/8/labels/ready-for-agent')));
+  assert.ok(g.writes.some((w) => w.includes('issues/8/labels -f labels[]=ready-for-human')));
   assert.strictEqual(g.writes.filter((w) => w.includes('/comments')).length, 2);
 });
 
 test('the comment is updated in place, and left alone when nothing changed', () => {
-  const p = { ...pr({ labels: [{ name: 'triage:auto-merge' }] }), files: [f('a.py')] };
+  const p = { ...pr({ labels: [{ name: 'ready-for-agent' }] }), files: [f('a.py')] };
   const same = comment(classify({ pr: p, files: p.files, ci: 'pass', issueLabels: [{ name: 'bug' }], config: on }));
   assert.deepStrictEqual((() => { const g = fake([p], [{ id: 3, body: `${same}\n\n---\n_footer_`, author_association: 'OWNER' }]); run(['o/r', '7'], g.gh); return g.writes; })(), []);
   const g = fake([p], [{ id: 2, body: same, author_association: 'NONE' }, { id: 3, body: 'old <!-- roles:triage -->', author_association: 'OWNER' }]);
@@ -68,10 +68,24 @@ test('a PR from a fork is labeled but gets no comment; dry run writes nothing', 
   const p = { ...pr({ head: { sha: 'h', ref: '5-x', repo: { full_name: 'x/r' } } }), files: [f('a.py')] };
   const g = fake([p]);
   run(['o/r'], g.gh);
-  assert.ok(g.writes.length === 1 && g.writes[0].includes('triage:needs-you'));
+  assert.ok(g.writes.length === 1 && g.writes[0].includes('ready-for-human'));
   const d = fake([p]);
   run(['o/r', '--dry-run'], d.gh);
   assert.deepStrictEqual(d.writes, []);
+});
+
+test('a state only the user sets is left alone', () => {
+  for (const name of ['needs-info', 'wontfix']) {
+    const g = fake([{ ...pr({ labels: [{ name }] }), files: [f('a.py')] }]);
+    assert.match(run(['o/r'], g.gh), /^auto-merge #7/);
+    assert.deepStrictEqual(g.writes, []);
+  }
+});
+
+test('a PR whose CI is running needs triage; a broken one goes to an agent', () => {
+  const label = (o) => { const g = fake([{ ...pr(o), files: [f('a.py')] }]); run(['o/r'], g.gh); return g.writes.find((w) => w.includes('labels[]=')).split('labels[]=')[1]; };
+  assert.strictEqual(label({ draft: true }), 'needs-triage');
+  assert.strictEqual(label({ mergeable: false }), 'ready-for-agent');
 });
 
 test('no open PRs, bad arguments', () => {
