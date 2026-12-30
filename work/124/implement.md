@@ -1,7 +1,7 @@
 # Implement #124
 ## Summary
 Trimmed duplicated wording and moved the SM's unattended, release and retrospective details into `ref/` files read only when their condition holds; no rule changed.
-Bytes before → after: `global/CLAUDE.md` 7250 → 6846; `roles/sm/skills/sm/SKILL.md` 14776 → 11924.
+Bytes before → after: `global/CLAUDE.md` 7250 → 6846; `roles/sm/skills/sm/SKILL.md` 14547 → 11695 (on top of #123; 14776 → 11924 before it).
 New reference files: `ref/unattended.md` 2249, `ref/release.md` 778, `ref/retro.md` 107 bytes.
 ## Behaviors
 - Unattended: SKILL keeps triggers, the rule and "read the reference first" → `SM skill alone says when a run is unattended and to read the reference first (#124)` (red → green)
