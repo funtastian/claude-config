@@ -44,7 +44,7 @@ You are unattended when the argument is `next unattended`, or the prompt came fr
 Never dispatch `general-purpose` as a role stand-in. If a role agent is missing, stop and tell the user to update the plugin.
 
 ## Notes for the tasting
-Two things only you see: `- <date> bad escaped-bug: <which item let this bug through>` and `- <date> bad noise-issue: <the issue, and why>`, as lines in status.md. Everything else is judged from the trace.
+Two things only you see: `- <date> bad escaped-bug: <which item let this bug through>` and `- <date> bad noise-issue: <the issue, and why>`, as lines in status.md. Everything else is judged later, by `/roles:tasting`: no item waits for it.
 
 ## 0. Preconditions
 - `gh api repos/R` must work (gives `default_branch`). If it fails or there is no `origin`, dispatch `roles:po` with `MODE: bootstrap` and the project folder (unattended: add `UNATTENDED: yes`). `STATUS: blocked` with FINDINGS: show them to the user and stop (unattended: there is no item yet, so do not park or label anything: append `bootstrap: <FINDINGS>` to the run file, then end the run like `BACKLOG EMPTY`: read and delete the run file, print the end-of-run summary, then `<promise>BACKLOG EMPTY</promise>`, then the last line `blocked at bootstrap: <reason>, needs you`; notably "first push needs the user's yes" or "migration commit not pushed"); the user fixes or ignores them, then dispatch again. Otherwise continue with the new repo.
@@ -67,14 +67,14 @@ State it in one line with the reason; the user may override, so don't wait for a
 - **XS**: one obvious edit (typo, config value, one line). You do it yourself, without a Reviewer.
 - **S**: clear expected behavior, small surface (about 3 files or fewer), no data model or API change, no open business question. Dev → Reviewer.
   Never S: security-sensitive logic (guards, auth, permissions, parsing untrusted input), or a change that must keep every existing behavior of a large rule set. Those need a design first (lane L).
-- **M / L**: anything bigger or unclear. Lane M: BA → Dev → Tester → Reviewer. Lane L: BA → Explorer → Architect → Dev → Tester → Reviewer. In all of them the Taster (a cheap judge) comes last. Neither the plan nor the design waits for the user.
+- **M / L**: anything bigger or unclear. Lane M: BA → Dev → Tester → Reviewer. Lane L: BA → Explorer → Architect → Dev → Tester → Reviewer. Neither the plan nor the design waits for the user.
 
 ## 3. Run the item
 `C` is `node <this skill's base directory>/scripts/conductor.js`. It does the mechanical half: branch, worktree, labels, comments, sweeping old records, checking and committing what a role wrote, undoing what it may not touch, rounds, the token log and its budgets. Pass `<words>` as `@<file>` (written with the Write tool, outside the worktree), never as raw text in the command. Never do these steps by hand, and never edit status.md except for these notes.
 
 1. `C start <repo root> R <n> <lane>`, plus `--discovery` when the issue asks for options, `--unattended` in unattended runs. It also resumes a parked item, with the user's comments or the label `approved` as ANSWERS. Only the user sets `approved`: never add it yourself.
 2. Act on the first word of the output, and repeat until it is not `NEXT`:
-   - `NEXT roles:<role>`: dispatch that agent with the lines below it as the prompt, unchanged. Then `C after <WT> <role> <status> <tokens>`: the role's STATUS or VERDICT (BA in discovery: `discovery`), and the count in K from the harness's task notification. After an Architect `handback`, add its CONFLICT line.
+   - `NEXT roles:<role>`: dispatch that agent with the lines below it as the prompt, unchanged. Then `C after <WT> <role> <status> <tokens>`: the role's STATUS or VERDICT (BA in discovery: `discovery`), and the token count from the harness's task notification. After an Architect `handback`, add its CONFLICT line.
    - `NEXT you` (lane XS): make the edit, run its check, commit, then step 4.
    - `ASK`: ask the user in one message, each question with its recommendation, then `C answer <WT> <their words>`. Unattended: `C park <WT> <the questions with the recommendations>`.
    - `SLICE <n>`: add the label `epic`, dispatch `roles:po` `MODE: slice` as in step 1, report the new issues, stop.
@@ -84,12 +84,13 @@ State it in one line with the reason; the user may override, so don't wait for a
 4. The command fails: read the error, fix the cause (often a wrong status word) and run it again. Still failing: tell the user; do not carry on by hand.
 
 ## 4. Finish: PR and merge gate
-`C finish <WT>` with a 10-minute timeout. It logs the item for the tasting, pushes, opens the PR, triages it and runs the merge gate. The gate decides, not you: never merge any other way, never change files, labels or `.kitchen.json` to get a different answer, never argue a hold away.
-- `MERGED <sha>`: steps 8 to 12.
-- `HOLD <reasons>`: the merge is the user's call. Steps 8, 9 and 12. If `NEXT roles:dev` follows (CI failed), go on in step 3 instead.
+`C finish <WT>` with a 10-minute timeout. It logs the item, pushes, opens the PR, saves the item's trace to the private claude-home repo for the tasting, triages the PR and runs the merge gate. The gate decides, not you: never merge any other way, never change files, labels or `.kitchen.json` to get a different answer, never argue a hold away.
+- `MERGED <sha>`: steps 8 to 11.
+- `HOLD <reasons>`: the merge is the user's call. Steps 8 and 9. If `NEXT roles:dev` follows (CI failed), go on in step 3 instead.
 - `PENDING <reason>`: run it again, at most twice more, then report it as held.
+- `TRACE NOT SAVED <reason>`: never holds up the item. If claude-home could not be reached, you are attended and you have an `add_repo` tool: attach claude-home once with push access, then run `node <this skill's base directory>/../../../tasting/skills/tasting/scripts/tasting.js save <WT> <n>` once. Otherwise, or if that fails too, tell the user in one line.
 
-A repo opts in with `.kitchen.json` on its default branch; without it every PR is a hold. Always held: auth, security and secrets; database migrations and data deletion; dependencies; CI and kitchen rules; new features (`story`) and tasting fixes (`kitchen-review`); the repo's own `hold` paths. So only bug fixes and chores merge by themselves.
+A repo opts in with `.kitchen.json` on its default branch; without it every PR is a hold. Always held: auth, security and secrets; database migrations and data deletion; dependencies; CI and kitchen rules; new features (`story`); the repo's own `hold` paths. So only bug fixes and chores merge by themselves.
 
 ## 8. File findings
 `C finish` lists them under `findings to file`. Reviewer Minor notes and Tester gaps rated under 7 are not filed. For each finding:
@@ -110,9 +111,6 @@ Runs only when the PR is merged (step 4 merged it, the user says so, or `next` f
 ## 11. Epic retrospective
 Runs from step 0 housekeeping, for a merged item whose issue has a `## Parent` epic, when no child of that epic is still open (check with REST) and no comment on the epic starts `## Retro`. Update the main checkout's default branch first. No dispatch; read the data yourself.
 - Read each child's `.kitchen/log/<n>.json` and `git diff --stat` of the epic's merged PRs.
-- Review three points: what worked, which items needed rework rounds, which roles ran OVER BUDGET. Repeated mistakes belong to the tasting (step 12).
+- Review three points: what worked, which items needed rework rounds, which roles ran OVER BUDGET. Repeated mistakes belong to `/roles:tasting`.
 - File each follow-up through step 8 (issues, not fixes).
 - Post one comment on the epic starting `## Retro`: the three points in at most 8 lines, plus the numbers of the issues filed. Then close the epic.
-
-## 12. Tasting
-After step 9, unless the item itself was labeled `kitchen-review`: `git fetch origin`, then `node <this skill's base directory>/../../../tasting/skills/tasting/scripts/tasting.js rank <repo root> origin/<default> R`. Read only the first line. On `FIX` or `UNDO`, dispatch `roles:worker` (absolute path filled in) with `Follow <this skill's base directory>/../../../tasting/skills/tasting/SKILL.md for R in <repo root>` and pass its report on. On `PAUSED`, tell the user in one line. Anything else: say nothing. The issue it files is a new item, never part of this one.

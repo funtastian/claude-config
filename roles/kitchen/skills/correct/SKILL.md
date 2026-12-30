@@ -10,7 +10,7 @@ disable-model-invocation: true
 A written rule fails silently when an agent skips it; a failing check does not. Change the repo so that the next agent, who sees only the files it opened and copies the nearest example, cannot make the mistake again.
 
 ## 1. Find the classes
-Read the logs in `.kitchen/log/`, `Seen again` comments, reverts and the user's corrections. Group them by cause. A class counts once it has happened **twice**; a single case stays a normal bug. Started for one class (an issue from `/roles:tasting`): do only that one.
+Read `Seen again` comments, reverts and the user's corrections. Group them by cause. A class counts once it has happened **twice**; a single case stays a normal bug.
 
 ## 2. Pick the highest level that works
 1. **Structure:** one owner per piece of state, one way to do each task, one source instead of copies kept in step by hand. Delete the old way, or agents will copy it.

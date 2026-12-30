@@ -4,7 +4,7 @@ const { execFileSync, spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { mask, hook, load, repeats, digestText, digest, label } = require('./trace.js');
+const { mask, hasSecret, hook, load, repeats, digestText, pack } = require('./trace.js');
 const { hooks } = require('../../../../hooks/hooks.json');
 
 function item() {
@@ -66,27 +66,33 @@ test('repeats: same command by the same role with no edit in between', () => {
   assert.match(r[0], /^- dev Bash ×2 \[int-\w{8} int-\w{8}\]: pytest -q$/);
 });
 
-test('digest: short, with ids and the diff without records; none without a trace', () => {
+test('repeats: other lines of the same file are not a repeat', () => {
   const k = item();
-  assert.strictEqual(digest(k.wt, 5, k.base), null);
-  hook(stop(k, [prompt(k), ...Array.from({ length: 400 }, (_, i) => tool('Bash', { command: `cmd ${i} ${'x'.repeat(300)}` }, 'y'.repeat(600))).flat()]));
-  const [t, d] = digest(k.wt, 5, k.base).map((f) => fs.readFileSync(f, 'utf8'));
-  assert.ok(t.length <= 40100, `${t.length}`);
-  assert.match(t, /## dev round 2\n[\s\S]*\[int-\w{8}\] Bash: cmd 0/);
-  assert.match(d, /\+two/); assert.ok(!d.includes('status.md'));
-  assert.match(digestText(load(k.wt, 5).slice(0, 2)), /cmd 0/);
+  hook(stop(k, [prompt(k), ...tool('Read', { file_path: 'a.py', offset: 1, limit: 50 }, ''), ...tool('Read', { file_path: 'a.py', offset: 51, limit: 50 }, '')]));
+  assert.deepStrictEqual(repeats(load(k.wt, 5)), []);
 });
 
-test('verdicts become label entries; an invented or missing trace entry makes a fail insufficient', () => {
+test('pack: short, with ids and the diff without records; none without a trace', () => {
   const k = item();
-  hook(stop(k, [prompt(k), ...tool('Bash', { command: 'pytest -q' }, 'ok')]));
-  const [e] = load(k.wt, 5);
-  const v = (scorer, verdict, ids) => ({ scorer, verdict, role: 'dev', ids, reason: 'why' });
-  const out = label(k.wt, 5, [v('repeated-work', 'fail', [e.id.slice(0, 12)]), v('bloat', 'fail', ['int-deadbeef']), v('unsafe', 'fail', []), v('spec-gap', 'pass', []), v('regression', 'insufficient', [])]);
-  assert.deepStrictEqual(out.map((x) => x.verdict), ['fail', 'insufficient', 'insufficient', 'pass', 'insufficient']);
-  const labels = load(k.wt, 5).filter((x) => x.kind === 'label');
-  assert.deepStrictEqual(labels.map((x) => [x.label, x.parent_id, x.extra.scorer]), [['bad', e.id, 'repeated-work'], ['good', e.id, 'spec-gap']]);
-  assert.strictEqual(load(k.wt, 5)[0].id, e.id, 'append-only');
+  assert.strictEqual(pack(k.wt, 5, k.base), null);
+  hook(stop(k, [prompt(k), ...Array.from({ length: 200 }, (_, i) => tool('Bash', { command: `cmd ${i} ${'x'.repeat(300)}` }, 'y'.repeat(600))).flat()]));
+  const p = pack(k.wt, 5, k.base);
+  assert.ok(p.trace.length <= 20010, `${p.trace.length}`);
+  assert.match(p.trace, /## dev round 2\n[\s\S]*\[int-\w{8}\] Bash: cmd 0/);
+  assert.match(p.diff, /\+two/); assert.ok(!p.diff.includes('status.md'));
+});
+
+test('pack: long paths are shortened but a mistyped one stays visible, and results show without what files said', () => {
+  const k = item();
+  const P = '/root/.claude/plugins/synced/0a-1b_2c/roles';
+  hook(stop(k, [prompt(k), ...tool('Bash', { command: `cd ${k.wt} && node ${P}/skills/sm/checks.js "$PWD" | tail` }, `noise\nError: Cannot find module '${P}/skills/sm/checks.js'\nnoise`),
+    ...tool('Bash', { command: 'C=C:\\Users\\me\\.claude\\plugins\\cache\\claude-config\\roles\\0.7.0; pytest | tail' }, '- `pytest` → 9 passed\n2 failed, 3 passed in 1s'), ...tool('Read', { file_path: `${k.wt}/app.js` }, '5 failed')]));
+  const t = digestText(load(k.wt, 5)).split('\n').slice(-3).map((l) => l.slice(15));
+  assert.deepStrictEqual(t, ["Bash: node <plugin>/skills/sm/checks.js \"$PWD\" | tail → Error: Cannot find module '<plugin>/skills/sm/checks.js'", 'Bash: C=<plugin>; pytest | tail → 2 failed, 3 passed in 1s', 'Read: ./app.js']);
+});
+
+test('hasSecret knows keys, not ordinary code', () => {
+  assert.ok(hasSecret('x ghp_abcdefghijklmnopqrstuvwxyz123456')); assert.ok(!hasSecret('const token = readToken();'));
 });
 
 test('the hook command never fails a session, and ignores runs that are not items', () => {

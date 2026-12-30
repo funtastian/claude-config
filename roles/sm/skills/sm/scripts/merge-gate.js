@@ -72,7 +72,6 @@ function holds(files, extra = []) {
 // Only bug fixes and chores may merge by themselves.
 function issueHolds(labels) {
   const has = (n) => labels.some((l) => l.name.toLowerCase() === n);
-  if (has('kitchen-review')) return ['changes how the kitchen works'];
   if (has('story')) return ['new feature'];
   return has('bug') || has('chore') ? [] : ['the issue is not labeled bug or chore'];
 }
