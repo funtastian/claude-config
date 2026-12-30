@@ -478,3 +478,18 @@ test('findings become issues, not fix rounds (#116)', () => {
   assert.match(s8, /Minor notes and Tester gaps rated under 7 are not filed/);
   assert.match(sm.slice(sm.indexOf('## 11.')), /through step 8/);
 });
+
+test('frontmatter values with " #" or ": " are quoted, so YAML keeps the whole value (#128)', () => {
+  const quoted = /^('([^']|'')*'|"([^"\\]|\\.)*")$/;
+  const bad = [];
+  for (const dir of [root, path.join(root, '..', 'skills')]) {
+    for (const rel of fs.readdirSync(dir, { recursive: true }).filter((f) => f.endsWith('.md'))) {
+      const file = path.join(dir, rel);
+      if (!/^---\r?\n/.test(fs.readFileSync(file, 'utf8'))) continue;
+      for (const [key, value] of Object.entries(frontmatter(file))) {
+        if (/ #|: /.test(value) && !quoted.test(value)) bad.push(`${path.relative(path.join(root, '..'), file)} ${key}`);
+      }
+    }
+  }
+  assert.deepStrictEqual(bad, []);
+});
