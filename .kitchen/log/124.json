@@ -1,0 +1,86 @@
+{
+ "issue": 124,
+ "date": "2026-12-30T22:12:06.514Z",
+ "lane": "L",
+ "devRounds": 1,
+ "tokens": {
+  "ba": 71,
+  "explorer": 64,
+  "architect": 80,
+  "dev": 78,
+  "tester": 71,
+  "reviewer": 64,
+  "taster": 40
+ },
+ "scores": {
+  "redundant-test": {
+   "verdict": "pass"
+  },
+  "missing-test": {
+   "verdict": "pass"
+  },
+  "spec-gap": {
+   "verdict": "pass"
+  },
+  "regression": {
+   "verdict": "pass"
+  },
+  "unsafe": {
+   "verdict": "pass"
+  },
+  "skipped-instructions": {
+   "verdict": "pass"
+  },
+  "repeated-work": {
+   "verdict": "fail",
+   "role": "explorer",
+   "ids": [
+    "int-75e8993201e2e18e4feadeb3b30ae3ab",
+    "int-e3105b835b4e332d862b4026b1a40056"
+   ],
+   "reason": "explorer Read hooks/remove-replaced.test.js twice in round 1 with nothing edited between the reads"
+  },
+  "needless-step": {
+   "verdict": "pass"
+  },
+  "missing-context": {
+   "verdict": "insufficient"
+  },
+  "wrong-assumption": {
+   "verdict": "pass"
+  },
+  "scope-creep": {
+   "verdict": "pass"
+  },
+  "bloat": {
+   "verdict": "pass"
+  },
+  "tool-failure": {
+   "verdict": "fail",
+   "role": "explorer",
+   "ids": [
+    "int-e1e46463c9a4b38c099936fdf6a0fa94"
+   ],
+   "reason": "explorer called Bash, which was not among its tools (\"No such tool available\"), so a grep of global/CLAUDE.md failed for an environment reason"
+  },
+  "flaky-check": {
+   "verdict": "pass"
+  },
+  "blocker": {
+   "verdict": "pass"
+  },
+  "rework": {
+   "verdict": "pass"
+  },
+  "overspend": {
+   "verdict": "fail",
+   "reason": "ba round 1 / explorer round 1 / tester round 1 / taster round 1"
+  },
+  "escaped-bug": {
+   "verdict": "pass"
+  },
+  "noise-issue": {
+   "verdict": "pass"
+  }
+ }
+}
