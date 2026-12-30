@@ -2,3 +2,5 @@ issue: #124   lane: L   branch: 124-trim-global-claude-md-and   base: 2b8e625107
 repo: funtastian/claude-config   mode: attended
 labels: chore, prio:2, ready
 log:
+- 2026-12-30 ba round 1 dispatched at fa7ba95797fd2c20be5263409611c4a7439d8653
+- 2026-12-30 ba round 1 71K done OVER BUDGET
