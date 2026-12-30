@@ -243,3 +243,16 @@ test('checks: another program behind the same name is another run', { skip: proc
     assert.match(go('X=1'), /two[\s\S]*reused/);
   } finally { process.env.PATH = old; }
 });
+
+const planned = (k) => { k.start('T'); k.put('work/5/plan.md', 'x'); k.after('ba', 'done', '1'); k.dev(); k.after('dev', 'done', '1'); };
+
+test('lane T runs BA, Dev and Reviewer only, and tells the Reviewer the lane', () => {
+  const k = kitchen();
+  assert.match(k.start('T'), /^NEXT roles:ba/);
+  k.put('work/5/plan.md', 'x');
+  assert.match(k.after('ba', 'done', '1'), /^NEXT roles:dev/);
+  k.dev();
+  assert.match(k.after('dev', 'done', '1'), /^NEXT roles:reviewer[\s\S]*\nLANE: T$/);
+  k.review('approve');
+  assert.match(k.after('reviewer', 'approve', '1'), /^FINISH /);
+});
